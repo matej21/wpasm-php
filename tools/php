@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Run PHP 8.3 CLI in Docker with the repo mounted at /app (dev hosts have no PHP).
+# PHP_JIT=1 enables OPcache + tracing JIT; PHP_NET=host gives access to the local MariaDB.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OPTS=(-d memory_limit=2G -d opcache.enable_cli=0)
+if [[ "${PHP_JIT:-0}" == "1" ]]; then
+    OPTS=(-d memory_limit=2G -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M)
+fi
+TTY=()
+[[ -t 0 ]] && TTY=(-i)
+exec docker run --rm "${TTY[@]}" --cpus "${PHP_CPUS:-1}" --network "${PHP_NET:-none}" \
+    -u "$(id -u):$(id -g)" -v "$ROOT:/app" -w /app php:8.3-cli php "${OPTS[@]}" "$@"

@@ -1,3 +1,4 @@
-vendor-src/
-guest/
+/vendor-src/
+/guest/
 /var/
+tests/guest/build/
