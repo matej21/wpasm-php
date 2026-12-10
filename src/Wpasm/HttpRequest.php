@@ -20,8 +20,16 @@ final class HttpRequest
     ) {
     }
 
-    public static function fromGlobals(): self
+    /** The current SAPI request, or null when its body exceeds $maxBody bytes. */
+    public static function fromGlobals(int $maxBody): ?self
     {
+        if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxBody) {
+            return null;
+        }
+        $body = (string) file_get_contents('php://input', false, null, 0, $maxBody + 1);
+        if (strlen($body) > $maxBody) {
+            return null;
+        }
         $headers = [];
         foreach ($_SERVER as $k => $v) {
             if (str_starts_with((string) $k, 'HTTP_')) {
@@ -35,7 +43,7 @@ final class HttpRequest
             (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'),
             (string) ($_SERVER['REQUEST_URI'] ?? '/'),
             $headers,
-            (string) file_get_contents('php://input'),
+            $body,
             (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'),
             (string) ($_SERVER['SERVER_NAME'] ?? 'localhost'),
             (int) ($_SERVER['SERVER_PORT'] ?? 80),

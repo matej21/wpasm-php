@@ -137,6 +137,9 @@ final class Gateway
         $kc->database = $db;
         $kc->cwd = rtrim($this->config->abspath, '/') ?: '/';
         $kc->fixedTime = $this->config->fixedTime;
+        if ($this->config->timeLimit > 0) {
+            $kc->ioTimeout = min($kc->ioTimeout, $this->config->timeLimit);
+        }
         $request = Protocol::encodeRequest($this->params($req, $script, $query), $req->body);
         $kc->trace = $this->trace;
         $kc->collectStats = $this->debug;
@@ -166,7 +169,8 @@ final class Gateway
                     $kc->connections[] = $connection;
                 }
                 while (true) {
-                    $proc->cpu->run(min($budget, 50_000_000));
+                    // Batches of 1M instructions (~0.1 s) keep the deadline check responsive.
+                    $proc->cpu->run(min($budget, 1_000_000));
                     $budget = $this->config->maxInstructions - $proc->cpu->icount;
                     if ($proc->cpu->halted || $budget <= 0 || hrtime(true) > $deadline) {
                         break;

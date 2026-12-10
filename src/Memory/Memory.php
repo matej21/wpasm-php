@@ -70,8 +70,12 @@ final class Memory
         }
         $first = $addr >> self::PAGE_SHIFT;
         $last = ($addr + $len - 1) >> self::PAGE_SHIFT;
-        for ($p = $first; $p <= $last; $p++) {
-            unset($this->prot[$p], $this->pages[$p], $this->readOnly[$p]);
+        // A range larger than the mapped set: walk the mapped pages instead of the range.
+        $range = $last - $first + 1 > count($this->prot) ? array_keys($this->prot) : range($first, $last);
+        foreach ($range as $p) {
+            if ($p >= $first && $p <= $last) {
+                unset($this->prot[$p], $this->pages[$p], $this->readOnly[$p]);
+            }
         }
     }
 

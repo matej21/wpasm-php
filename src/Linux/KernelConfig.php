@@ -17,6 +17,12 @@ final class KernelConfig
     public int $pid = 1000;
     /** Fixed wall-clock seconds for reproducible runs (realtime clocks only); null = real time. */
     public ?int $fixedTime = null;
+    /** Cap on mapped guest memory (mmap + brk + image + stack); WPASM maps 76 MiB for a page. */
+    public int $maxMappedBytes = 512 << 20;
+    /** Cap on all bytes the guest writes in one run (response, logs, database traffic). */
+    public int $maxOutputBytes = 64 << 20;
+    /** Seconds one blocking socket operation (connect, read, write, poll) may wait. */
+    public float $ioTimeout = 30.0;
     public bool $collectStats = false;
     /** @var null|\Closure(string): void */
     public ?\Closure $trace = null;

@@ -20,6 +20,7 @@ final class SocketFd extends FileDescription
     public int $state = self::NEW;
     /** @var resource|null */
     private $stream = null;
+    private float $timeout = 30.0;
     /** Seconds spent blocked in reads on this socket. */
     public float $waitSeconds = 0.0;
 
@@ -27,11 +28,22 @@ final class SocketFd extends FileDescription
     {
     }
 
-    /** @param resource $stream */
-    public function attach($stream): void
+    /**
+     * @param resource $stream
+     * @param float $timeout seconds one blocking read, write or poll may wait
+     */
+    public function attach($stream, float $timeout): void
     {
         $this->stream = $stream;
+        $this->timeout = $timeout;
+        stream_set_timeout($stream, (int) $timeout, (int) (fmod($timeout, 1.0) * 1e6));
         $this->state = self::CONNECTED;
+    }
+
+    /** @param resource $stream */
+    private static function timedOut($stream): bool
+    {
+        return (bool) (stream_get_meta_data($stream)['timed_out'] ?? false);
     }
 
     public function read(int $len): string|int
@@ -44,6 +56,9 @@ final class SocketFd extends FileDescription
         $this->waitSeconds += (hrtime(true) - $t) / 1e9;
         if ($data === false) {
             return -Errno::EIO;
+        }
+        if ($data === '' && self::timedOut($this->stream)) {
+            return -Errno::ETIMEDOUT;
         }
         return $data;
     }
@@ -58,7 +73,10 @@ final class SocketFd extends FileDescription
         while ($total < $len) {
             $n = fwrite($this->stream, $total === 0 ? $data : substr($data, $total));
             if ($n === false || $n === 0) {
-                return $total > 0 ? $total : -Errno::EPIPE;
+                if ($total > 0) {
+                    return $total;
+                }
+                return self::timedOut($this->stream) ? -Errno::ETIMEDOUT : -Errno::EPIPE;
             }
             $total += $n;
         }
@@ -73,8 +91,12 @@ final class SocketFd extends FileDescription
         $r = [$this->stream];
         $w = null;
         $e = null;
-        $sec = $timeoutMs < 0 ? null : intdiv($timeoutMs, 1000);
-        $usec = $timeoutMs < 0 ? null : ($timeoutMs % 1000) * 1000;
+        $maxMs = (int) ($this->timeout * 1000);
+        if ($timeoutMs < 0 || $timeoutMs > $maxMs) {
+            $timeoutMs = $maxMs; // an infinite poll() would block the host request
+        }
+        $sec = intdiv($timeoutMs, 1000);
+        $usec = ($timeoutMs % 1000) * 1000;
         $t = hrtime(true);
         $n = @stream_select($r, $w, $e, $sec, $usec);
         $this->waitSeconds += (hrtime(true) - $t) / 1e9;

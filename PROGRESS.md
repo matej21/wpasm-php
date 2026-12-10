@@ -104,6 +104,16 @@ A homepage takes 1.4 s without JIT and 0.6-0.7 s with the tracing JIT. Limitatio
   them on the tested paths.
 - A request is a fresh guest process (ELF load, startup, MySQL connect); there is no persistent
   worker between requests.
+- Host limits per request: 512 MiB mapped guest memory (`ENOMEM` beyond), 64 MiB of guest
+  writes (the run halts), 8 MiB request body (413), 30 s per blocking socket operation
+  (`ETIMEDOUT`), the instruction budget, and the optional `time_limit` checked every 1M
+  instructions. A response completed just after the deadline is still returned.
+- Every mapped page is readable: `PROT_NONE` and write-only mappings are not enforced for reads.
+  Write protection is enforced.
+- The instruction budget is checked between basic blocks, so a run can exceed it by up to 63
+  instructions.
+- Open files keep their canonical host path, not an open handle: the mounted tree must not be
+  changed by other host processes while a request runs.
 
 ## Current blockers
 

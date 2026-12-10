@@ -17,6 +17,10 @@ $cases = [
     ['insn' => 'shld r13d, edx, 32', 'regs' => [13 => -0x0639008799e643ee]],
     ['insn' => 'shrd r11d, edx, 0', 'regs' => [11 => 0x7fc7a40301d9a54e]],
     ['insn' => 'shld ebx, r13d, cl', 'regs' => [1 => 0x100, 3 => -0x58ca56eae1e6a2b6]],
+    // Inlined address arithmetic wraps at 64 bits when base + disp overflows PHP's int.
+    ['insn' => 'mov rax, [rbx + rcx + 8]', 'regs' => [3 => ['mid', 0x7ffffffffffffff0], 1 => -0x7ffffffffffffff0]],
+    ['insn' => 'mov [rbx + rcx + 8], rdx', 'regs' => [3 => ['mid', 0x7ffffffffffffff0], 1 => -0x7ffffffffffffff0]],
+    ['insn' => 'movzx eax, byte [rbx + rcx*2 + 3]', 'regs' => [3 => ['mid', 0x7ffffffffffffff0], 1 => -0x3ffffffffffffff8]],
 ];
 // cvtsd2si rounds half to even and must not pre-round values just below .5.
 foreach ([0.49999999999999994, 0.5, -0.5, 1.5, 2.5, -2.5, 3.5, -1.4999999999999998, 4503599627370495.5] as $f) {

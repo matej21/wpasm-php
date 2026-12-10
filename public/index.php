@@ -17,7 +17,14 @@ $values = is_file($base . '/config.php') ? require $base . '/config.php' : [];
 $config = Config::fromArray(is_array($values) ? $values : [], $base);
 set_time_limit($config->timeLimit > 0 ? (int) ceil($config->timeLimit) + 5 : 0);
 
-$result = (new Gateway($config))->handle(HttpRequest::fromGlobals());
+$request = HttpRequest::fromGlobals($config->maxBodyBytes);
+if ($request === null) {
+    http_response_code(413);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo "Request body too large.\n";
+    return;
+}
+$result = (new Gateway($config))->handle($request);
 
 http_response_code($result->status);
 foreach ($result->headers as [$name, $value]) {

@@ -727,6 +727,9 @@ final class Cpu
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
                             }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
+                            }
                             if (($a & 7) === 0 && isset($pages[$a >> 12])) {
                                 $r[$i[3]] = $pages[$a >> 12][($a >> 3) & 511];
                             } else {
@@ -741,6 +744,9 @@ final class Cpu
                             }
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
+                            }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
                             }
                             if (($a & 7) === 0 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
                                 $pages[$a >> 12][($a >> 3) & 511] = $r[$i[3]];
@@ -827,6 +833,9 @@ final class Cpu
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
                             }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
+                            }
                             $d = $i[3];
                             $op = $i[10];
                             if ($i[2] === 8) {
@@ -884,6 +893,9 @@ final class Cpu
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
                             }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
+                            }
                             $x = $i[3] << 1;
                             if (($a & 7) === 0 && ($a & 4095) <= 4080 && isset($pages[$a >> 12])) {
                                 $w = ($a >> 3) & 511;
@@ -902,6 +914,9 @@ final class Cpu
                             }
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
+                            }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
                             }
                             $x = $i[3] << 1;
                             if (($a & 7) === 0 && ($a & 4095) <= 4080 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
@@ -922,6 +937,9 @@ final class Cpu
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
                             }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
+                            }
                             if (isset($pages[$a >> 12])) {
                                 $v = ($pages[$a >> 12][($a >> 3) & 511] >> (($a & 7) << 3)) & 0xFF;
                             } else {
@@ -937,6 +955,9 @@ final class Cpu
                             }
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
+                            }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
                             }
                             $s = $i[3];
                             $v = $s >= 16 ? ($r[$s - 16] >> 8) & 0xFF : $r[$s] & 0xFF;
@@ -958,6 +979,9 @@ final class Cpu
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
                             }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
+                            }
                             if (($a & 3) === 0 && isset($pages[$a >> 12])) {
                                 $r[$i[3]] = ($pages[$a >> 12][($a >> 3) & 511] >> (($a & 4) << 3)) & 0xFFFFFFFF;
                             } else {
@@ -972,6 +996,9 @@ final class Cpu
                             }
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
+                            }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
                             }
                             $p = $a >> 12;
                             if (($a & 3) === 0 && isset($pages[$p]) && !isset($ro[$p])) {
@@ -1170,6 +1197,9 @@ final class Cpu
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
                             }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
+                            }
                             if (isset($pages[$a >> 12])) {
                                 $r[$i[3]] = ($pages[$a >> 12][($a >> 3) & 511] >> (($a & 7) << 3)) & 0xFF;
                             } else {
@@ -1184,6 +1214,9 @@ final class Cpu
                             }
                             if ($i[6] >= 0) {
                                 $a += $r[$i[6]] << $i[7];
+                            }
+                            if (!is_int($a)) { // the native sum overflowed to float: wrap like ea()
+                                $a = $this->ea($i);
                             }
                             $b = $i[9];
                             if ($i[2] === 8) {
@@ -1752,28 +1785,38 @@ final class Cpu
         }
         // Bulk paths for the forward, non-overlapping cases.
         if (!$this->df && $count > 0) {
+            // In chunks of at most 64 KiB, so a huge count faults at the first unmapped page
+            // without building the whole buffer first; RCX/RSI/RDI show the progress so far.
+            $chunkElems = 65536 >> ($size === 8 ? 3 : $size >> 1);
             if ($kind === Op::S_STOS) {
-                $len = $count * $size;
                 $pat = match ($size) {
                     1 => chr($this->r[0] & 0xFF),
                     2 => pack('v', $this->r[0]),
                     4 => pack('V', $this->r[0]),
                     default => pack('P', $this->r[0]),
                 };
-                $this->mem->writeBytes($this->r[7], str_repeat($pat, $count));
-                $this->r[7] += $len;
-                $this->r[1] = 0;
+                while ($count > 0) {
+                    $n = min($count, $chunkElems);
+                    $this->mem->writeBytes($this->r[7], str_repeat($pat, $n));
+                    $this->r[7] = Arith::add64($this->r[7], $n * $size);
+                    $count -= $n;
+                    $this->r[1] = $count;
+                }
                 return;
             }
-            if ($kind === Op::S_MOVS) {
+            if ($kind === Op::S_MOVS && $count <= (PHP_INT_MAX >> 3)) {
                 $len = $count * $size;
                 $src = $this->r[6];
                 $dst = $this->r[7];
-                if ($dst <= $src || $dst >= $src + $len) {
-                    $this->mem->writeBytes($dst, $this->mem->readBytes($src, $len));
-                    $this->r[6] += $len;
-                    $this->r[7] += $len;
-                    $this->r[1] = 0;
+                if ($dst <= $src || $dst - $src >= $len) {
+                    while ($count > 0) {
+                        $n = min($count, $chunkElems);
+                        $this->mem->writeBytes($this->r[7], $this->mem->readBytes($this->r[6], $n * $size));
+                        $this->r[6] = Arith::add64($this->r[6], $n * $size);
+                        $this->r[7] = Arith::add64($this->r[7], $n * $size);
+                        $count -= $n;
+                        $this->r[1] = $count;
+                    }
                     return;
                 }
             }

@@ -34,6 +34,10 @@ final class Kernel implements SyscallHandler
     /** @var list<SocketFd> */
     private array $dbSockets = [];
 
+    /** End of the x86-64 user address space (47 bits). */
+    private const USER_TOP = 0x800000000000;
+
+    private int $outputBytes = 0;
     private int $brkStart;
     private int $brk;
     private int $mmapHint = 0x100000000000;
@@ -88,7 +92,7 @@ final class Kernel implements SyscallHandler
             case 0: // read
                 return $this->sysRead($a1, $a2, $a3);
             case 1: // write
-                return $this->sysWrite($a1, $this->mem->readBytes($a2, $a3));
+                return $this->sysWrite($cpu, $a1, $a2, $a3);
             case 2: // open
                 return $this->sysOpen($this->mem->readCString($a1), $a2);
             case 257: // openat (AT_FDCWD only)
@@ -118,7 +122,11 @@ final class Kernel implements SyscallHandler
             case 8: // lseek
                 return isset($this->fds[$a1]) ? $this->fds[$a1]->seek($a2, $a3) : -Errno::EBADF;
             case 9: // mmap
-                return $this->sysMmap($a1, $a2, $a3, $a4, $a5, $a6);
+                $ret = $this->sysMmap($a1, $a2, $a3, $a4, $a5, $a6);
+                if (($a4 & 0x10) !== 0) { // MAP_FIXED may have replaced executed code
+                    $cpu->flushCode();
+                }
+                return $ret;
             case 10: // mprotect
                 if (!$this->mem->protect($a1, $a2, $a3 & 7)) {
                     return -Errno::ENOMEM;
@@ -126,7 +134,7 @@ final class Kernel implements SyscallHandler
                 $cpu->flushCode();
                 return 0;
             case 11: // munmap
-                if (($a1 & Memory::PAGE_MASK) !== 0) {
+                if (($a1 & Memory::PAGE_MASK) !== 0 || !self::userRange($a1, $a2)) {
                     return -Errno::EINVAL;
                 }
                 $this->mem->unmap($a1, $a2);
@@ -146,7 +154,7 @@ final class Kernel implements SyscallHandler
             case 19: // readv
                 return $this->sysReadv($a1, $a2, $a3);
             case 20: // writev
-                return $this->sysWritev($a1, $a2, $a3);
+                return $this->sysWritev($cpu, $a1, $a2, $a3);
             case 21: // access
                 return $this->sysAccess($this->mem->readCString($a1));
             case 35: // nanosleep
@@ -161,7 +169,7 @@ final class Kernel implements SyscallHandler
             case 288: // accept4
                 return $this->sysAccept($cpu, $a1, $a2, $a3);
             case 44: // sendto
-                return $this->sysWrite($a1, $this->mem->readBytes($a2, $a3));
+                return $this->sysWrite($cpu, $a1, $a2, $a3);
             case 45: // recvfrom
                 return $this->sysRead($a1, $a2, $a3);
             case 48: // shutdown
@@ -289,26 +297,64 @@ final class Kernel implements SyscallHandler
         return strlen($data);
     }
 
-    private function sysWrite(int $fd, string $data): int
+    private function sysWrite(Cpu $cpu, int $fd, int $buf, int $len): int
     {
         if (!isset($this->fds[$fd])) {
             return -Errno::EBADF;
+        }
+        if (!$this->spendOutput($cpu, $len)) {
+            return -Errno::EFBIG;
+        }
+        return $this->fds[$fd]->write($this->mem->readBytes($buf, $len));
+    }
+
+    private function sysWritev(Cpu $cpu, int $fd, int $iov, int $cnt): int
+    {
+        if (!isset($this->fds[$fd])) {
+            return -Errno::EBADF;
+        }
+        if ($cnt < 0 || $cnt > 1024) { // IOV_MAX
+            return -Errno::EINVAL;
+        }
+        $parts = [];
+        $total = 0;
+        for ($k = 0; $k < $cnt; $k++) {
+            $len = $this->mem->read64($iov + $k * 16 + 8);
+            if ($len < 0) {
+                return -Errno::EINVAL;
+            }
+            $parts[] = [$this->mem->read64($iov + $k * 16), $len];
+            $total += $len;
+        }
+        if (!$this->spendOutput($cpu, $total)) {
+            return -Errno::EFBIG;
+        }
+        $data = '';
+        foreach ($parts as [$base, $len]) {
+            $data .= $this->mem->readBytes($base, $len);
         }
         return $this->fds[$fd]->write($data);
     }
 
-    private function sysWritev(int $fd, int $iov, int $cnt): int
+    /**
+     * Charges $len bytes against the run's output budget (all writes, including database
+     * traffic). Over budget, the run halts: the guest is producing unbounded output.
+     */
+    private function spendOutput(Cpu $cpu, int $len): bool
     {
-        if (!isset($this->fds[$fd])) {
-            return -Errno::EBADF;
+        if ($len < 0 || $len > $this->config->maxOutputBytes - $this->outputBytes) {
+            $this->haltReason = 'output-limit';
+            $cpu->halted = true;
+            return false;
         }
-        $data = '';
-        for ($k = 0; $k < $cnt; $k++) {
-            $base = $this->mem->read64($iov + $k * 16);
-            $len = $this->mem->read64($iov + $k * 16 + 8);
-            $data .= $this->mem->readBytes($base, $len);
-        }
-        return $this->fds[$fd]->write($data);
+        $this->outputBytes += $len;
+        return true;
+    }
+
+    /** A non-empty range inside the 47-bit user address space. */
+    private static function userRange(int $addr, int $len): bool
+    {
+        return $addr >= 0 && $len > 0 && $len <= self::USER_TOP && $addr <= self::USER_TOP - $len;
     }
 
     private function sysReadv(int $fd, int $iov, int $cnt): int
@@ -366,7 +412,8 @@ final class Kernel implements SyscallHandler
         if ($real !== false && $realHost !== false && $real !== $realHost && !str_starts_with($real, $realHost . '/')) {
             return null;
         }
-        return $hostPath;
+        // The canonical path, so later fd operations do not re-follow symlinks.
+        return $real !== false ? $real : $hostPath;
     }
 
     private function sysOpen(string $path, int $flags): int
@@ -433,17 +480,18 @@ final class Kernel implements SyscallHandler
             return -Errno::EBADF;
         }
         $out = '';
-        foreach ($f->takeDirEntries(64) as [$name, $type]) {
+        $batch = $f->takeDirEntries(64);
+        foreach ($batch as $k => [$name, $type]) {
             $reclen = (19 + strlen($name) + 1 + 7) & ~7;
             if (strlen($out) + $reclen > $len) {
-                $f->unread(1);
+                $f->unread(count($batch) - $k);
                 break;
             }
             $ent = pack('PPvC', 1, strlen($out) + $reclen, $reclen, $type) . $name . "\0";
             $out .= str_pad($ent, $reclen, "\0");
         }
         if ($out === '') {
-            return 0;
+            return $batch === [] ? 0 : -Errno::EINVAL; // EOF, or the buffer cannot hold one entry
         }
         $this->mem->writeBytes($buf, $out);
         return strlen($out);
@@ -479,20 +527,27 @@ final class Kernel implements SyscallHandler
 
     private function sysMmap(int $addr, int $len, int $prot, int $flags, int $fd, int $off): int
     {
-        if ($len <= 0) {
+        if ($len <= 0 || $len > self::USER_TOP) {
             return -Errno::EINVAL;
         }
         $len = ($len + Memory::PAGE_MASK) & ~Memory::PAGE_MASK;
+        if (!$this->mappingFits($len)) {
+            return -Errno::ENOMEM;
+        }
         $fixed = ($flags & 0x10) !== 0;
         $anon = ($flags & 0x20) !== 0;
         if ($fixed) {
-            if (($addr & Memory::PAGE_MASK) !== 0) {
+            if (($addr & Memory::PAGE_MASK) !== 0 || !self::userRange($addr, $len)) {
                 return -Errno::EINVAL;
             }
             $this->mem->unmap($addr, $len);
             $base = $addr;
         } else {
-            $base = $this->mem->findFree($addr !== 0 ? $addr : $this->mmapHint, $len);
+            $hint = $addr !== 0 && self::userRange($addr, $len) ? $addr : $this->mmapHint;
+            $base = $this->mem->findFree($hint, $len);
+            if (!self::userRange($base, $len)) {
+                return -Errno::ENOMEM;
+            }
             if ($addr === 0) {
                 $this->mmapHint = $base + $len;
             }
@@ -517,13 +572,13 @@ final class Kernel implements SyscallHandler
 
     private function sysBrk(int $addr): int
     {
-        if ($addr === 0 || $addr < $this->brkStart) {
+        if ($addr === 0 || $addr < $this->brkStart || $addr >= self::USER_TOP) {
             return $this->brk;
         }
         $newEnd = ($addr + Memory::PAGE_MASK) & ~Memory::PAGE_MASK;
         $oldEnd = ($this->brk + Memory::PAGE_MASK) & ~Memory::PAGE_MASK;
         if ($newEnd > $oldEnd) {
-            if (!$this->isFree($oldEnd, $newEnd - $oldEnd)) {
+            if (!$this->mappingFits($newEnd - $oldEnd) || !$this->isFree($oldEnd, $newEnd - $oldEnd)) {
                 return $this->brk;
             }
             $this->mem->map($oldEnd, $newEnd - $oldEnd, Memory::PROT_READ | Memory::PROT_WRITE);
@@ -532,6 +587,12 @@ final class Kernel implements SyscallHandler
         }
         $this->brk = $addr;
         return $this->brk;
+    }
+
+    /** Whether $len more bytes stay within the configured guest memory budget. */
+    private function mappingFits(int $len): bool
+    {
+        return $len <= $this->config->maxMappedBytes - count($this->mem->prot) * Memory::PAGE_SIZE;
     }
 
     private function isFree(int $addr, int $len): bool
@@ -599,13 +660,13 @@ final class Kernel implements SyscallHandler
         }
         $errno = 0;
         $errstr = '';
-        $stream = @stream_socket_client($db->streamUrl(), $errno, $errstr, 10.0);
+        $stream = @stream_socket_client($db->streamUrl(), $errno, $errstr, $this->config->ioTimeout);
         if ($stream === false) {
             return -Errno::ECONNREFUSED;
         }
         stream_set_blocking($stream, true);
         stream_set_read_buffer($stream, 0);
-        $s->attach($stream);
+        $s->attach($stream, $this->config->ioTimeout);
         $this->dbSockets[] = $s;
         return 0;
     }

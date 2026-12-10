@@ -23,6 +23,8 @@ final class Config
     public int $maxInstructions = 2_000_000_000;
     /** Wall-clock seconds per request; 0 = unlimited. */
     public float $timeLimit = 0.0;
+    /** Largest accepted request body; larger requests get 413 before the guest starts. */
+    public int $maxBodyBytes = 8 << 20;
     public ?int $fixedTime = null;
 
     public function __construct(
@@ -57,6 +59,7 @@ final class Config
         $c->tablePrefix = (string) $env('WPASM_TABLE_PREFIX', $values['table_prefix'] ?? $c->tablePrefix);
         $c->maxInstructions = (int) $env('WPASM_MAX_INSTRUCTIONS', $values['max_instructions'] ?? $c->maxInstructions);
         $c->timeLimit = (float) $env('WPASM_TIME_LIMIT', $values['time_limit'] ?? $c->timeLimit);
+        $c->maxBodyBytes = (int) $env('WPASM_MAX_BODY_BYTES', $values['max_body_bytes'] ?? $c->maxBodyBytes);
         return $c;
     }
 

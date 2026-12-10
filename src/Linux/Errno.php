@@ -22,6 +22,7 @@ final class Errno
     public const EINVAL = 22;
     public const EMFILE = 24;
     public const ENOTTY = 25;
+    public const EFBIG = 27;
     public const ESPIPE = 29;
     public const EROFS = 30;
     public const EPIPE = 32;
@@ -30,6 +31,7 @@ final class Errno
     public const ENOTSOCK = 88;
     public const EAFNOSUPPORT = 97;
     public const EADDRINUSE = 98;
+    public const ETIMEDOUT = 110;
     public const ECONNREFUSED = 111;
     public const ENOTCONN = 107;
 }
