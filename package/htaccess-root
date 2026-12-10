@@ -1,5 +1,9 @@
 # WPASM-PHP: send every request to index.php (static assets are served from app/guest/static).
 DirectoryIndex index.php
+# The emulated WordPress parses request bodies itself (file uploads included).
+<IfModule mod_php.c>
+    php_flag enable_post_data_reading off
+</IfModule>
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^app(/|$) - [F,L]

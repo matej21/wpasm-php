@@ -21,10 +21,14 @@ final class Response
      */
     public function http(): array
     {
-        $sep = strpos($this->stdout, "\r\n\r\n");
-        $sepLen = 4;
-        if ($sep === false) {
-            $sep = strpos($this->stdout, "\n\n");
+        // The header block ends at whichever blank line comes first (CRLF or bare LF).
+        $crlf = strpos($this->stdout, "\r\n\r\n");
+        $lf = strpos($this->stdout, "\n\n");
+        if ($crlf !== false && ($lf === false || $crlf < $lf)) {
+            $sep = $crlf;
+            $sepLen = 4;
+        } else {
+            $sep = $lf;
             $sepLen = 2;
         }
         if ($sep === false) {

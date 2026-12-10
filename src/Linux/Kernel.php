@@ -141,7 +141,12 @@ final class Kernel implements SyscallHandler
                 $cpu->flushCode();
                 return 0;
             case 12: // brk
-                return $this->sysBrk($a1);
+                $old = $this->brk;
+                $ret = $this->sysBrk($a1);
+                if ($ret < $old) { // shrinking unmapped pages that may hold decoded code
+                    $cpu->flushCode();
+                }
+                return $ret;
             case 13: // rt_sigaction
                 return $this->sysSigaction($a1, $a2, $a3);
             case 14: // rt_sigprocmask
@@ -156,7 +161,7 @@ final class Kernel implements SyscallHandler
             case 20: // writev
                 return $this->sysWritev($cpu, $a1, $a2, $a3);
             case 21: // access
-                return $this->sysAccess($this->mem->readCString($a1));
+                return $this->sysAccess($this->mem->readCString($a1), $a2);
             case 35: // nanosleep
                 return 0;
             case 39: // getpid
@@ -446,10 +451,13 @@ final class Kernel implements SyscallHandler
         return 0;
     }
 
-    private function sysAccess(string $path): int
+    private function sysAccess(string $path, int $mode): int
     {
         $host = $this->resolve($path);
-        return $host !== null && file_exists($host) ? 0 : -Errno::ENOENT;
+        if ($host === null || !file_exists($host)) {
+            return -Errno::ENOENT;
+        }
+        return ($mode & 2) !== 0 ? -Errno::EROFS : 0; // W_OK on the read-only filesystem
     }
 
     /** struct stat (x86-64, 144 bytes). */

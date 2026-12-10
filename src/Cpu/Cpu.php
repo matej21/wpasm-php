@@ -633,6 +633,9 @@ final class Cpu
                 }
             } else {
                 $dividend = $size === 1 ? Arith::sext($lo, 16) : Arith::sext(($hi << $bits) | $lo, $bits * 2);
+                if ($dividend === PHP_INT_MIN && $d === -1) { // intdiv() would throw; the quotient overflows
+                    throw new CpuFault('divide error (#DE): quotient overflow', $this);
+                }
                 $q = intdiv($dividend, $d);
                 $rem = $dividend % $d;
                 $lim = 1 << ($bits - 1);
@@ -1296,8 +1299,8 @@ final class Cpu
                 break; // the next instruction is not executable: end the block here
             }
             $block[] = $i;
-            if (isset(self::BLOCK_END[$i[0]])) {
-                break;
+            if (isset(self::BLOCK_END[$i[0]]) || ($i[0] === 46 && $i[10] >= 16)) {
+                break; // REP string ops may re-execute themselves, so they end a block too
             }
             $rip = $i[1];
         }
@@ -1596,8 +1599,7 @@ final class Cpu
                 $this->r[5] = $this->pop64();
                 return $next;
             case 46: // STRING
-                $this->stringOp($i);
-                return $next;
+                return $this->stringOp($i) ? $next : $this->rip; // unfinished REP: run it again
             case 47: // PUSHF
                 $this->push64($this->rflags());
                 return $next;
@@ -1768,8 +1770,14 @@ final class Cpu
         }
     }
 
-    /** @param array<int, mixed> $i */
-    private function stringOp(array $i): void
+    /**
+     * Executes a string instruction. A REP form does at most a bounded amount of work per
+     * execution and returns false while RCX is not exhausted, so the caller re-executes it
+     * (like an interrupted REP on hardware) and the instruction budget and deadline apply.
+     *
+     * @param array<int, mixed> $i
+     */
+    private function stringOp(array $i): bool
     {
         $size = $i[2];
         $kind = $i[10] & 0xF;
@@ -1777,16 +1785,16 @@ final class Cpu
         $step = $this->df ? -$size : $size;
         if ($rep === 0) {
             $this->stringStep($kind, $size, $step);
-            return;
+            return true;
         }
         $count = $this->r[1];
         if ($count === 0) {
-            return;
+            return true;
         }
-        // Bulk paths for the forward, non-overlapping cases.
+        // Bulk paths for the forward, non-overlapping cases: up to 16 chunks of 64 KiB per
+        // execution, so a huge count faults at the first unmapped page without building the
+        // whole buffer first; RCX/RSI/RDI show the progress so far.
         if (!$this->df && $count > 0) {
-            // In chunks of at most 64 KiB, so a huge count faults at the first unmapped page
-            // without building the whole buffer first; RCX/RSI/RDI show the progress so far.
             $chunkElems = 65536 >> ($size === 8 ? 3 : $size >> 1);
             if ($kind === Op::S_STOS) {
                 $pat = match ($size) {
@@ -1795,21 +1803,21 @@ final class Cpu
                     4 => pack('V', $this->r[0]),
                     default => pack('P', $this->r[0]),
                 };
-                while ($count > 0) {
+                for ($c = 0; $c < 16 && $count > 0; $c++) {
                     $n = min($count, $chunkElems);
                     $this->mem->writeBytes($this->r[7], str_repeat($pat, $n));
                     $this->r[7] = Arith::add64($this->r[7], $n * $size);
                     $count -= $n;
                     $this->r[1] = $count;
                 }
-                return;
+                return $count === 0;
             }
             if ($kind === Op::S_MOVS && $count <= (PHP_INT_MAX >> 3)) {
                 $len = $count * $size;
                 $src = $this->r[6];
                 $dst = $this->r[7];
                 if ($dst <= $src || $dst - $src >= $len) {
-                    while ($count > 0) {
+                    for ($c = 0; $c < 16 && $count > 0; $c++) {
                         $n = min($count, $chunkElems);
                         $this->mem->writeBytes($this->r[7], $this->mem->readBytes($this->r[6], $n * $size));
                         $this->r[6] = Arith::add64($this->r[6], $n * $size);
@@ -1817,25 +1825,28 @@ final class Cpu
                         $count -= $n;
                         $this->r[1] = $count;
                     }
-                    return;
+                    return $count === 0;
                 }
             }
             if ($kind === Op::S_SCAS && $size === 1 && $rep === 2) {
-                $this->repneScasb($count);
-                return;
+                return $this->repneScasb($count);
             }
         }
-        while ($count !== 0) {
+        for ($k = 0; $k < 4096; $k++) {
             $this->stringStep($kind, $size, $step);
-            $count--;
+            $count = $count === PHP_INT_MIN ? PHP_INT_MAX : $count - 1;
             $this->r[1] = $count;
+            if ($count === 0) {
+                return true;
+            }
             if ($kind === Op::S_SCAS || $kind === Op::S_CMPS) {
                 $zf = $this->fr === 0;
                 if (($rep === 1 && !$zf) || ($rep === 2 && $zf)) {
-                    break;
+                    return true;
                 }
             }
         }
+        return false;
     }
 
     private function stringStep(int $kind, int $size, int $step): void
@@ -1866,15 +1877,16 @@ final class Cpu
         }
     }
 
-    /** repne scasb, forward: find AL within RCX bytes at RDI. */
-    private function repneScasb(int $count): void
+    /** repne scasb, forward: find AL within RCX bytes at RDI, at most 1 MiB per execution. */
+    private function repneScasb(int $count): bool
     {
         $al = $this->r[0] & 0xFF;
         $needle = chr($al);
         $addr = $this->r[7];
+        $todo = min($count, 1 << 20);
         $done = 0;
-        while ($done < $count) {
-            $chunk = min($count - $done, 4096 - (($addr + $done) & 4095));
+        while ($done < $todo) {
+            $chunk = min($todo - $done, 4096 - (($addr + $done) & 4095));
             $bytes = $this->mem->readBytes($addr + $done, $chunk);
             $pos = strpos($bytes, $needle);
             if ($pos !== false) {
@@ -1882,14 +1894,15 @@ final class Cpu
                 $this->r[1] = $count - $done;
                 $this->r[7] = $addr + $done;
                 $this->alu(7, $al, $al, 1);
-                return;
+                return true;
             }
             $done += $chunk;
         }
-        $last = $this->mem->read8($addr + $count - 1);
-        $this->r[1] = 0;
-        $this->r[7] = $addr + $count;
+        $last = $this->mem->read8($addr + $todo - 1);
+        $this->r[1] = $count - $todo;
+        $this->r[7] = $addr + $todo;
         $this->alu(7, $al, $last, 1);
+        return $todo === $count;
     }
 
     // ---------------------------------------------------------------- SSE

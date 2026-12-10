@@ -41,6 +41,55 @@ _start:
     cmp rax, 7
     mov edi, 4
     jne fail
+    ; 5: rep stosb over 4 MiB (several resumed executions) fills every byte
+    mov eax, 9
+    xor edi, edi
+    mov esi, 4 << 20
+    mov edx, 3
+    mov r10d, 0x22
+    mov r8, -1
+    xor r9d, r9d
+    syscall
+    mov rbx, rax
+    mov rdi, rbx
+    mov ecx, 4 << 20
+    mov al, 0x5a
+    rep stosb
+    test rcx, rcx
+    mov edi, 5
+    jne fail
+    cmp byte [rbx + (4 << 20) - 1], 0x5a
+    jne fail
+    ; 6: rep movsb of 2 MiB lands entirely; RSI/RDI end past the ranges
+    mov byte [rbx], 0x11
+    mov byte [rbx + (2 << 20) - 1], 0x22
+    mov rsi, rbx
+    lea rdi, [rbx + (2 << 20)]
+    mov ecx, 2 << 20
+    rep movsb
+    mov r12, rdi
+    mov edi, 6
+    cmp byte [rbx + (2 << 20)], 0x11
+    jne fail
+    cmp byte [rbx + (4 << 20) - 1], 0x22
+    jne fail
+    lea rax, [rbx + (4 << 20)]
+    cmp r12, rax
+    jne fail
+    ; 7: backward rep stosd over 10000 elements (element loop, resumed 3 times)
+    std
+    lea rdi, [rbx + 40000 - 4]
+    mov ecx, 10000
+    mov eax, 0x01020304
+    rep stosd
+    cld
+    mov r12, rdi
+    mov edi, 7
+    cmp dword [rbx], 0x01020304
+    jne fail
+    lea rax, [rbx - 4]
+    cmp r12, rax
+    jne fail
     xor edi, edi
 fail:
     mov eax, 231

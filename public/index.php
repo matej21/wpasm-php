@@ -17,14 +17,30 @@ $values = is_file($base . '/config.php') ? require $base . '/config.php' : [];
 $config = Config::fromArray(is_array($values) ? $values : [], $base);
 set_time_limit($config->timeLimit > 0 ? (int) ceil($config->timeLimit) + 5 : 0);
 
-$request = HttpRequest::fromGlobals($config->maxBodyBytes);
-if ($request === null) {
-    http_response_code(413);
+$fail = static function (int $status, string $message): void {
+    http_response_code($status);
     header('Content-Type: text/plain; charset=utf-8');
-    echo "Request body too large.\n";
+    echo $message, "\n";
+};
+// With post data reading on, PHP consumes multipart bodies and php://input stays empty.
+$contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+if (str_starts_with($contentType, 'multipart/form-data') && (bool) ini_get('enable_post_data_reading')) {
+    error_log('wpasm-php: multipart/form-data needs enable_post_data_reading=Off (see DEPLOY.md)');
+    $fail(500, 'Internal Server Error: the server is not configured for file uploads.');
     return;
 }
-$result = (new Gateway($config))->handle($request);
+$request = HttpRequest::fromGlobals($config->maxBodyBytes);
+if ($request === null) {
+    $fail(413, 'Request body too large.');
+    return;
+}
+try {
+    $result = (new Gateway($config))->handle($request);
+} catch (\Throwable $e) {
+    error_log('wpasm-php: ' . $e);
+    $fail(500, 'Internal Server Error');
+    return;
+}
 
 http_response_code($result->status);
 foreach ($result->headers as [$name, $value]) {

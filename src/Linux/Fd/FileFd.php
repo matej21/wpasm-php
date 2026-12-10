@@ -48,7 +48,7 @@ final class FileFd extends FileDescription
             2 => $this->size(),
             default => null,
         };
-        if ($base === null || $base + $offset < 0) {
+        if ($base === null || !is_int($base + $offset) || $base + $offset < 0) {
             return -Errno::EINVAL;
         }
         $this->pos = $base + $offset;

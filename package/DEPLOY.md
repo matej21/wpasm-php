@@ -13,6 +13,9 @@ standard ones, no external processes.
 - MySQL or MariaDB reachable over TCP or a Unix socket. The WPASM database user must use
   `mysql_native_password`, because WPASM implements only that handshake.
 - Apache with `.htaccess` (mod_rewrite), or any server that routes every request to `index.php`.
+- `enable_post_data_reading=Off`, so multipart bodies (uploads, OPML import) reach WPASM.
+  The package sets it in `.user.ini` (PHP-FPM/CGI) and `.htaccess` (mod_php); elsewhere set
+  it in the PHP pool configuration. Without it, multipart requests get a 500.
 
 ## Install
 
