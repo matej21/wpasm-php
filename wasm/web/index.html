@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>WPASM in PHP in WebAssembly</title>
+	<style>
+		body { font: 14px system-ui, sans-serif; margin: 0; display: flex; flex-direction: column; height: 100vh; }
+		header { padding: 8px 12px; background: #222; color: #eee; }
+		header code { color: #9cf; }
+		iframe { flex: 1; border: 0; width: 100%; }
+	</style>
+</head>
+<body>
+	<header>
+		WASM &rarr; PHP 8.3 &rarr; x86-64 emulator &rarr; WPASM, DB: SQLite via the MySQL shim.
+		<span id="status">loading&hellip;</span>
+	</header>
+	<iframe id="page" title="WPASM homepage" sandbox=""></iframe>
+	<script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -5,3 +5,5 @@
 tests/guest/build/
 tests/diff/build/
 /wasm/node_modules/
+/wasm/web/public/
+/wasm/dist-web/

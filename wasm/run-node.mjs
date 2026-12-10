@@ -1,6 +1,6 @@
 // Run the WPASM emulator inside php-wasm (PHP 8.3 compiled to WebAssembly) under Node.
 // Usage: node wasm/run-node.mjs [--runs=N] [--out=DIR] [--db=mysql|sqlite] /uri ...
-import { PHP } from '@php-wasm/universal';
+import { PHP, __private__dont__use } from '@php-wasm/universal';
 import { loadNodeRuntime, createNodeFsMountHandler } from '@php-wasm/node';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -52,6 +52,9 @@ process.stderr.write(
 		exitCode: res.exitCode,
 		nodeRssMiB: Math.round(mem.rss / 1048576),
 		arrayBuffersMiB: Math.round(mem.arrayBuffers / 1048576),
+		// php-wasm linear memory after the runs: the part a Worker isolate's 128 MB must hold.
+		wasmMemoryMiB: Math.round(php[__private__dont__use].HEAPU8.length / 1048576),
+		heapUsedMiB: Math.round(mem.heapUsed / 1048576),
 	}) + '\n',
 );
 php.exit();
