@@ -22,7 +22,7 @@ A homepage takes 1.4 s without JIT and 0.6-0.7 s with the tracing JIT. Limitatio
 | 1 | Build and analyze the original WPASM binary | done | `docs/analysis/INVENTORY.md`: 101 mnemonics, ~190 encodings, syscall list |
 | 2 | Load an ELF and execute a minimal exit syscall | done | `tests/guest/exit42.asm` exits 42 |
 | 3 | Standalone assembly Hello World | done | `tests/guest/hello.asm`, 8 instructions |
-| 4 | Core integer instruction set validated | done | `tools/test-diff.sh`: 10,494 cases vs native, 0 failures (seeds 20261210, 3, 7); 3 CPU bugs found and fixed, kept in `tests/regression/cases.php` |
+| 4 | Core integer instruction set validated | done | `tools/test-diff.sh`: 10,497 cases vs native, 0 failures (seeds 20261210, 3, 7); 4 CPU bugs found and fixed, kept in `tests/regression/cases.php` |
 | 5 | WPASM startup | done | 6,828 instructions from entry to the first `accept()` |
 | 6 | FastCGI accept loop | done | socket/setsockopt/bind/listen/accept emulated; the guest loops back to `accept()` after each request |
 | 7 | Synthetic FastCGI request | done | `Gateway` builds the request, guest answers |
@@ -114,6 +114,19 @@ A homepage takes 1.4 s without JIT and 0.6-0.7 s with the tracing JIT. Limitatio
   instructions.
 - Open files keep their canonical host path, not an open handle: the mounted tree must not be
   changed by other host processes while a request runs.
+
+## Reviews
+
+- Round 1 (2797090): a Claude reviewer subagent and GPT-6.1-sol (Codex) reviewed the whole
+  codebase, focused on host confinement, gateway HTTP handling and CPU fast paths.
+  - Verdict: changes. No confinement breach was found (no file read outside mounts, no
+    network beyond the DB endpoint, no host writes).
+  - Fixed in 389662b and af0866b: resource limits, resumable REP, 64-bit wrap in inlined
+    addresses, the `MAP_FIXED`/`brk` code flush, `getdents64` entry loss, `idiv`/`lseek` PHP
+    errors, the web entry's error handling, multipart bodies, `access(W_OK)`, and the FastCGI
+    header separator.
+  - Left open (minor, in the limitations above): read protection, per-block budget granularity,
+    path vs handle, decoder padding cache, and completion after the deadline.
 
 ## Current blockers
 

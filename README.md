@@ -52,7 +52,10 @@ Admin login: `admin` / `adminpass`, the upstream seed's default.
 ## Tests
 
 ```bash
-cpu-lease run -n 2 -- tools/test-diff.sh      # 10,494 differential instruction cases vs native x86-64
+tools/nasm-build.sh tests/guest/*.asm         # standalone guest programs
+tools/php bin/run-elf.php tests/guest/build/limits     # host limits, resumable REP: exits 0
+tools/php bin/run-elf.php tests/guest/build/repfault   # huge REP count: prompt page fault, exit 139
+cpu-lease run -n 2 -- tools/test-diff.sh      # 10,497 differential instruction cases vs native x86-64
 tools/native-ref.sh                           # native WPASM as a FastCGI server on 127.0.0.1:19025
 cpu-lease run -n 2 -- tools/test-routes.sh    # 38 public and admin routes: emulated vs native responses
 cpu-lease run -n 2 -- tools/test-writes.sh    # DB edit, comment and admin post through the emulator
