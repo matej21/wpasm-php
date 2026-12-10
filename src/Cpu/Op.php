@@ -89,6 +89,21 @@ final class Op
     public const MOV_RR64 = 56;     // specialised: mov r64, r64
     public const LEA64 = 57;        // specialised: lea r64, [mem]
     public const UD = 58;           // undecodable: raises an invalid-opcode fault when executed
+    public const ALU_RR = 59;       // specialised: add/or/and/sub/xor/cmp reg, reg (32/64-bit); dst I_RM, src I_REG
+    public const ALU_RI = 60;       // specialised: add/or/and/sub/xor/cmp reg, imm (32/64-bit)
+    public const TEST_RR = 61;      // specialised: test reg, reg (32/64-bit)
+    public const INCDEC_R = 62;     // specialised: inc/dec reg (32/64-bit)
+    public const MOVZX8_LOAD = 63;  // specialised: movzx r32/r64, byte [mem]
+    public const CMP_MI = 64;       // specialised: cmp qword/dword [mem], imm
+    public const ALU_R_M = 65;      // specialised: add/or/and/sub/xor/cmp reg, [mem] (32/64-bit)
+    public const MOVDQU_LOAD_M = 66; // specialised: movdqu/movups xmm, [mem]
+    public const MOVDQU_STORE_M = 67; // specialised: movdqu/movups [mem], xmm
+    public const MOV_LOAD8 = 68;    // specialised: mov r8, [mem] (not AH..BH)
+    public const MOV_STORE8 = 69;   // specialised: mov [mem], r8
+    public const MOV_LOAD32 = 70;   // specialised: mov r32, [mem]
+    public const MOV_STORE32 = 71;  // specialised: mov [mem], r32
+    public const IMUL_RR64 = 72;    // specialised: imul r64, r64
+    public const SHIFT_RI = 73;     // specialised: shl/shr/sar r32/r64, imm (count != 0 after masking)
 
     // ALU sub-operations (x86 group 1 order).
     public const ADD = 0;
@@ -114,6 +129,8 @@ final class Op
         'mul/div', 'imul2', 'imul3', 'shift', 'bt*', 'bsf/bsr', 'cmpxchg', 'xadd', 'jcc', 'jmp',
         'jmp rm', 'call', 'call rm', 'ret', 'syscall', 'hlt', 'cld', 'std', 'leave', 'string',
         'pushf', 'popf', 'clc', 'stc', 'cmc', 'shld/shrd', 'sse', 'mov r64,[m]', 'mov [m],r64',
-        'mov r64,r64', 'lea r64', 'ud',
+        'mov r64,r64', 'lea r64', 'ud', 'alu r,r', 'alu r,imm', 'test r,r', 'inc/dec r',
+        'movzx r,[m8]', 'cmp [m],imm', 'alu r,[m]', 'movdqu x,[m]', 'movdqu [m],x', 'mov r8,[m]', 'mov [m],r8',
+        'mov r32,[m]', 'mov [m],r32', 'imul r64,r64', 'shift r,imm',
     ];
 }

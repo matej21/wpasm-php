@@ -61,6 +61,24 @@ final class Arith
         return ($v << $s) >> $s;
     }
 
+    /** Low 64 bits of a 64x64 multiply (same for signed and unsigned operands). */
+    public static function mullo64(int $a, int $b): int
+    {
+        $al = $a & 0xFFFFFFFF;
+        $ah = ($a >> 32) & 0xFFFFFFFF;
+        $bl = $b & 0xFFFFFFFF;
+        $bh = ($b >> 32) & 0xFFFFFFFF;
+        // al * bl as 64 bits, via 16-bit pieces so no partial product exceeds 2^49.
+        $t = ($al & 0xFFFF) * $bl;
+        $u = ($al >> 16) * $bl;
+        $low = $t + (($u & 0xFFFF) << 16);
+        $hi = ($u >> 16) + ($low >> 32);
+        // Low 32 bits of ah * bl + al * bh.
+        $cross = (($ah & 0xFFFF) * $bl + ((($ah >> 16) * $bl & 0xFFFF) << 16)
+            + ($al & 0xFFFF) * $bh + ((($al >> 16) * $bh & 0xFFFF) << 16)) & 0xFFFFFFFF;
+        return ((($hi + $cross) & 0xFFFFFFFF) << 32) | ($low & 0xFFFFFFFF);
+    }
+
     /**
      * Unsigned 32x32 -> 64 multiply, returned as [hi32, lo32] (both non-negative).
      *

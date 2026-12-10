@@ -509,6 +509,68 @@ final class Decoder
                 $i[Op::I_OP] = Op::LEA64;
             }
         }
+        $size = $i[Op::I_SIZE];
+        if ($op === Op::SSE && $i[Op::I_MEM] && ($i[Op::I_X] === Sse::MOVDQU_LOAD || $i[Op::I_X] === Sse::MOVDQU_STORE)) {
+            $i[Op::I_OP] = $i[Op::I_X] === Sse::MOVDQU_LOAD ? Op::MOVDQU_LOAD_M : Op::MOVDQU_STORE_M;
+            return $i;
+        }
+        if ($size === 1 && $i[Op::I_MEM]) {
+            if ($op === Op::MOV_R_RM && $i[Op::I_REG] < 16) {
+                $i[Op::I_OP] = Op::MOV_LOAD8;
+            } elseif ($op === Op::MOV_RM_R) {
+                $i[Op::I_OP] = Op::MOV_STORE8;
+            }
+            return $i;
+        }
+        if ($size !== 4 && $size !== 8) {
+            return $i;
+        }
+        if ($size === 4 && $i[Op::I_MEM]) {
+            if ($op === Op::MOV_R_RM) {
+                $i[Op::I_OP] = Op::MOV_LOAD32;
+                return $i;
+            }
+            if ($op === Op::MOV_RM_R) {
+                $i[Op::I_OP] = Op::MOV_STORE32;
+                return $i;
+            }
+        }
+        if ($op === Op::IMUL2 && $size === 8 && !$i[Op::I_MEM]) {
+            $i[Op::I_OP] = Op::IMUL_RR64;
+            return $i;
+        }
+        if ($op === Op::SHIFT && !$i[Op::I_MEM] && $i[Op::I_IMM] > 0 && in_array($i[Op::I_X], [4, 5, 6, 7], true)
+            && ($i[Op::I_IMM] & ($size === 8 ? 63 : 31)) !== 0) {
+            $i[Op::I_OP] = Op::SHIFT_RI;
+            $i[Op::I_IMM] &= $size === 8 ? 63 : 31;
+            return $i;
+        }
+        // ADC/SBB need the carry-in and stay on the generic path.
+        $plainAlu = $op === Op::ALU_RM_R || $op === Op::ALU_R_RM || $op === Op::ALU_RM_IMM;
+        if ($plainAlu && ($i[Op::I_X] === Op::ADC || $i[Op::I_X] === Op::SBB)) {
+            return $i;
+        }
+        if ($op === Op::ALU_RM_R && !$i[Op::I_MEM]) {
+            $i[Op::I_OP] = Op::ALU_RR;
+        } elseif ($op === Op::ALU_R_RM && $i[Op::I_MEM]) {
+            $i[Op::I_OP] = Op::ALU_R_M;
+        } elseif ($op === Op::ALU_R_RM && !$i[Op::I_MEM]) {
+            // Normalise to destination in I_RM, source in I_REG.
+            $i[Op::I_OP] = Op::ALU_RR;
+            [$i[Op::I_REG], $i[Op::I_RM]] = [$i[Op::I_RM], $i[Op::I_REG]];
+        } elseif ($op === Op::ALU_RM_IMM) {
+            if (!$i[Op::I_MEM]) {
+                $i[Op::I_OP] = Op::ALU_RI;
+            } elseif ($i[Op::I_X] === Op::CMP) {
+                $i[Op::I_OP] = Op::CMP_MI;
+            }
+        } elseif ($op === Op::TEST_RM_R && !$i[Op::I_MEM]) {
+            $i[Op::I_OP] = Op::TEST_RR;
+        } elseif ($op === Op::INCDEC && !$i[Op::I_MEM]) {
+            $i[Op::I_OP] = Op::INCDEC_R;
+        } elseif ($op === Op::MOVZX && $i[Op::I_MEM] && $i[Op::I_X] === 1) {
+            $i[Op::I_OP] = Op::MOVZX8_LOAD;
+        }
         return $i;
     }
 

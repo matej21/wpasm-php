@@ -58,6 +58,11 @@ final class Cpu
 
     /** @var array<int, array<int, mixed>> decoded instruction cache */
     public array $icache = [];
+    /** @var array<int, list<array<int, mixed>>> basic blocks by entry address */
+    public array $blocks = [];
+
+    /** Handler ids that may leave a block other than by falling through. */
+    private const BLOCK_END = [35 => true, 36 => true, 37 => true, 38 => true, 39 => true, 40 => true, 41 => true, 42 => true, 58 => true];
 
     /** @var array<int, array<int, int>> shared with Memory::$pages */
     public array $pages;
@@ -73,6 +78,10 @@ final class Cpu
     public array $history = [];
     /** @var array<int, int> handler id => count */
     public array $opStats = [];
+    /** @var array<int, int> handler id => nanoseconds until the next instruction started (debug only) */
+    public array $opTime = [];
+    private int $lastOp = -1;
+    private int $lastT = 0;
     /** @var null|\Closure(Cpu, array<int, mixed>): void */
     public ?\Closure $tracer = null;
 
@@ -659,9 +668,15 @@ final class Cpu
     {
         $bits = $size << 3;
         if ($size === 8) {
-            [$hi, $lo] = Arith::smul128($a, $b);
-            $over = $hi !== ($lo >> 63) ? 1 : 0;
-            $res = $lo;
+            // PHP's int multiply yields a float exactly on signed 64-bit overflow.
+            $p = $a * $b;
+            if (is_int($p)) {
+                $res = $p;
+                $over = 0;
+            } else {
+                $res = Arith::mullo64($a, $b);
+                $over = 1;
+            }
         } else {
             $p = Arith::sext($a, $bits) * Arith::sext($b, $bits);
             $res = $p & Arith::MASK[$size];
@@ -683,8 +698,7 @@ final class Cpu
         $r = &$this->r;
         $pages = &$this->pages;
         $ro = &$this->readOnly;
-        $cache = &$this->icache;
-        $decoder = $this->decoder;
+        $blocks = &$this->blocks;
         $debug = $this->debug;
         $rip = $this->rip;
         $n = 0;
@@ -692,131 +706,529 @@ final class Cpu
         $this->halted = false;
         try {
             while ($n < $maxInstructions) {
-                $i = $cache[$rip] ?? ($cache[$rip] = $decoder->decode($rip));
-                ++$n;
-                if ($debug) {
-                    $this->rip = $rip;
-                    $this->debugHook($i);
-                }
-                switch ($i[0]) {
-                    case 56: // MOV_RR64
-                        $r[$i[3]] = $r[$i[5]];
-                        $rip = $i[1];
-                        break;
-                    case 54: // MOV_LOAD64
-                        $a = $i[8];
-                        if ($i[5] >= 0) {
-                            $a += $r[$i[5]];
-                        }
-                        if ($i[6] >= 0) {
-                            $a += $r[$i[6]] << $i[7];
-                        }
-                        if (($a & 7) === 0 && isset($pages[$a >> 12])) {
-                            $r[$i[3]] = $pages[$a >> 12][($a >> 3) & 511];
-                        } else {
-                            $r[$i[3]] = $this->mem->readN($a, 8);
-                        }
-                        $rip = $i[1];
-                        break;
-                    case 55: // MOV_STORE64
-                        $a = $i[8];
-                        if ($i[5] >= 0) {
-                            $a += $r[$i[5]];
-                        }
-                        if ($i[6] >= 0) {
-                            $a += $r[$i[6]] << $i[7];
-                        }
-                        if (($a & 7) === 0 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
-                            $pages[$a >> 12][($a >> 3) & 511] = $r[$i[3]];
-                        } else {
-                            $this->mem->writeN($a, $r[$i[3]], 8);
-                        }
-                        $rip = $i[1];
-                        break;
-                    case 57: // LEA64
-                        $a = $i[8];
-                        if ($i[5] >= 0) {
-                            $a += $r[$i[5]];
-                        }
-                        if ($i[6] >= 0) {
-                            $a += $r[$i[6]] << $i[7];
-                        }
-                        $r[$i[3]] = is_int($a) ? $a : $this->ea($i);
-                        $rip = $i[1];
-                        break;
-                    case 9: // PUSH_R
-                        if ($i[2] !== 8) {
-                            $this->rip = $rip;
-                            $rip = $this->exec($i);
-                            break;
-                        }
-                        $a = $r[4] - 8;
-                        if (($a & 7) === 0 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
-                            $pages[$a >> 12][($a >> 3) & 511] = $r[$i[3]];
-                        } else {
-                            $this->mem->writeN($a, $r[$i[3]], 8);
-                        }
-                        $r[4] = $a;
-                        $rip = $i[1];
-                        break;
-                    case 10: // POP_R
-                        if ($i[2] !== 8) {
-                            $this->rip = $rip;
-                            $rip = $this->exec($i);
-                            break;
-                        }
-                        $a = $r[4];
-                        if (($a & 7) === 0 && isset($pages[$a >> 12])) {
-                            $v = $pages[$a >> 12][($a >> 3) & 511];
-                        } else {
-                            $v = $this->mem->readN($a, 8);
-                        }
-                        $r[4] = $a + 8;
-                        $r[$i[3]] = $v;
-                        $rip = $i[1];
-                        break;
-                    case 38: // CALL
-                        $a = $r[4] - 8;
-                        if (($a & 7) === 0 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
-                            $pages[$a >> 12][($a >> 3) & 511] = $i[1];
-                        } else {
-                            $this->mem->writeN($a, $i[1], 8);
-                        }
-                        $r[4] = $a;
-                        $rip = $i[9];
-                        break;
-                    case 40: // RET
-                        $a = $r[4];
-                        if (($a & 7) === 0 && isset($pages[$a >> 12])) {
-                            $rip = $pages[$a >> 12][($a >> 3) & 511];
-                        } else {
-                            $rip = $this->mem->readN($a, 8);
-                        }
-                        $r[4] = $a + 8 + $i[9];
-                        break;
-                    case 35: // JCC
-                        $rip = $this->cond($i[10]) ? $i[9] : $i[1];
-                        break;
-                    case 36: // JMP
-                        $rip = $i[9];
-                        break;
-                    case 41: // SYSCALL
-                        $this->rip = $i[1];
-                        $r[1] = $i[1];
-                        $r[11] = $this->rflags();
-                        $r[0] = $this->sys->syscall($this, $r[0], $r[7], $r[6], $r[2], $r[10], $r[8], $r[9]);
-                        $rip = $this->rip;
-                        if ($this->halted) {
-                            $this->icount += $n;
-                            $n = 0;
-                            $i = null;
-                            $this->rip = $rip;
-                            return;
-                        }
-                        break;
-                    default:
+                // Straight-line runs of instructions are cached per entry address; only the last
+                // instruction of a block can change control flow.
+                foreach ($blocks[$rip] ?? ($blocks[$rip] = $this->decodeBlock($rip)) as $i) {
+                    ++$n;
+                    if ($debug) {
                         $this->rip = $rip;
-                        $rip = $this->exec($i);
+                        $this->debugHook($i);
+                    }
+                    switch ($i[0]) {
+                        case 56: // MOV_RR64
+                            $r[$i[3]] = $r[$i[5]];
+                            $rip = $i[1];
+                            break;
+                        case 54: // MOV_LOAD64
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            if (($a & 7) === 0 && isset($pages[$a >> 12])) {
+                                $r[$i[3]] = $pages[$a >> 12][($a >> 3) & 511];
+                            } else {
+                                $r[$i[3]] = $this->mem->readN($a, 8);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 55: // MOV_STORE64
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            if (($a & 7) === 0 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
+                                $pages[$a >> 12][($a >> 3) & 511] = $r[$i[3]];
+                            } else {
+                                $this->mem->writeN($a, $r[$i[3]], 8);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 57: // LEA64
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            $r[$i[3]] = is_int($a) ? $a : $this->ea($i);
+                            $rip = $i[1];
+                            break;
+                        case 9: // PUSH_R
+                            if ($i[2] !== 8) {
+                                $this->rip = $rip;
+                                $rip = $this->exec($i);
+                                break;
+                            }
+                            $a = $r[4] - 8;
+                            if (($a & 7) === 0 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
+                                $pages[$a >> 12][($a >> 3) & 511] = $r[$i[3]];
+                            } else {
+                                $this->mem->writeN($a, $r[$i[3]], 8);
+                            }
+                            $r[4] = $a;
+                            $rip = $i[1];
+                            break;
+                        case 10: // POP_R
+                            if ($i[2] !== 8) {
+                                $this->rip = $rip;
+                                $rip = $this->exec($i);
+                                break;
+                            }
+                            $a = $r[4];
+                            if (($a & 7) === 0 && isset($pages[$a >> 12])) {
+                                $v = $pages[$a >> 12][($a >> 3) & 511];
+                            } else {
+                                $v = $this->mem->readN($a, 8);
+                            }
+                            $r[4] = $a + 8;
+                            $r[$i[3]] = $v;
+                            $rip = $i[1];
+                            break;
+                        case 38: // CALL
+                            $a = $r[4] - 8;
+                            if (($a & 7) === 0 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
+                                $pages[$a >> 12][($a >> 3) & 511] = $i[1];
+                            } else {
+                                $this->mem->writeN($a, $i[1], 8);
+                            }
+                            $r[4] = $a;
+                            $rip = $i[9];
+                            break;
+                        case 40: // RET
+                            $a = $r[4];
+                            if (($a & 7) === 0 && isset($pages[$a >> 12])) {
+                                $rip = $pages[$a >> 12][($a >> 3) & 511];
+                            } else {
+                                $rip = $this->mem->readN($a, 8);
+                            }
+                            $r[4] = $a + 8 + $i[9];
+                            break;
+                        case 4: // MOV_R_IMM
+                            if ($i[2] >= 4) {
+                                $r[$i[3]] = $i[9];
+                                $rip = $i[1];
+                            } else {
+                                $this->rip = $rip;
+                                $rip = $this->exec($i);
+                            }
+                            break;
+                        case 65: // ALU_R_M (dst I_REG; no adc/sbb)
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            $d = $i[3];
+                            $op = $i[10];
+                            if ($i[2] === 8) {
+                                if (($a & 7) === 0 && isset($pages[$a >> 12])) {
+                                    $b = $pages[$a >> 12][($a >> 3) & 511];
+                                } else {
+                                    $b = $this->mem->readN($a, 8);
+                                }
+                                $a = $r[$d];
+                                if ($op === 0) {
+                                    $res = $a + $b;
+                                    if (!is_int($res)) {
+                                        $res = Arith::add64($a, $b);
+                                    }
+                                    $this->fop = 1;
+                                } elseif ($op === 5 || $op === 7) {
+                                    $res = $a - $b;
+                                    if (!is_int($res)) {
+                                        $res = Arith::sub64($a, $b);
+                                    }
+                                    $this->fop = 2;
+                                } else {
+                                    $res = $op === 4 ? $a & $b : ($op === 6 ? $a ^ $b : $a | $b);
+                                    $this->fop = 3;
+                                }
+                                $this->fsz = 64;
+                            } else {
+                                $b = $this->mem->readN($a, 4);
+                                $a = $r[$d] & 0xFFFFFFFF;
+                                if ($op === 0) {
+                                    $res = ($a + $b) & 0xFFFFFFFF;
+                                    $this->fop = 1;
+                                } elseif ($op === 5 || $op === 7) {
+                                    $res = ($a - $b) & 0xFFFFFFFF;
+                                    $this->fop = 2;
+                                } else {
+                                    $res = $op === 4 ? $a & $b : ($op === 6 ? $a ^ $b : $a | $b);
+                                    $this->fop = 3;
+                                }
+                                $this->fsz = 32;
+                            }
+                            $this->fa = $a;
+                            $this->fb = $b;
+                            $this->fr = $res;
+                            if ($op !== 7) {
+                                $r[$d] = $res;
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 66: // MOVDQU_LOAD_M
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            $x = $i[3] << 1;
+                            if (($a & 7) === 0 && ($a & 4095) <= 4080 && isset($pages[$a >> 12])) {
+                                $w = ($a >> 3) & 511;
+                                $this->xmm[$x] = $pages[$a >> 12][$w];
+                                $this->xmm[$x + 1] = $pages[$a >> 12][$w + 1];
+                            } else {
+                                $this->xmm[$x] = $this->mem->readN($a, 8);
+                                $this->xmm[$x + 1] = $this->mem->readN($a + 8, 8);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 67: // MOVDQU_STORE_M
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            $x = $i[3] << 1;
+                            if (($a & 7) === 0 && ($a & 4095) <= 4080 && isset($pages[$a >> 12]) && !isset($ro[$a >> 12])) {
+                                $w = ($a >> 3) & 511;
+                                $pages[$a >> 12][$w] = $this->xmm[$x];
+                                $pages[$a >> 12][$w + 1] = $this->xmm[$x + 1];
+                            } else {
+                                $this->mem->writeN($a, $this->xmm[$x], 8);
+                                $this->mem->writeN($a + 8, $this->xmm[$x + 1], 8);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 68: // MOV_LOAD8 (low byte register)
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            if (isset($pages[$a >> 12])) {
+                                $v = ($pages[$a >> 12][($a >> 3) & 511] >> (($a & 7) << 3)) & 0xFF;
+                            } else {
+                                $v = $this->mem->read8($a);
+                            }
+                            $r[$i[3]] = ($r[$i[3]] & ~0xFF) | $v;
+                            $rip = $i[1];
+                            break;
+                        case 69: // MOV_STORE8
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            $s = $i[3];
+                            $v = $s >= 16 ? ($r[$s - 16] >> 8) & 0xFF : $r[$s] & 0xFF;
+                            $p = $a >> 12;
+                            if (isset($pages[$p]) && !isset($ro[$p])) {
+                                $w = ($a >> 3) & 511;
+                                $sh = ($a & 7) << 3;
+                                $pages[$p][$w] = ($pages[$p][$w] & ~(0xFF << $sh)) | ($v << $sh);
+                            } else {
+                                $this->mem->write8($a, $v);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 70: // MOV_LOAD32
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            if (($a & 3) === 0 && isset($pages[$a >> 12])) {
+                                $r[$i[3]] = ($pages[$a >> 12][($a >> 3) & 511] >> (($a & 4) << 3)) & 0xFFFFFFFF;
+                            } else {
+                                $r[$i[3]] = $this->mem->readN($a, 4);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 71: // MOV_STORE32
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            $p = $a >> 12;
+                            if (($a & 3) === 0 && isset($pages[$p]) && !isset($ro[$p])) {
+                                $w = ($a >> 3) & 511;
+                                if (($a & 4) === 0) {
+                                    $pages[$p][$w] = ($pages[$p][$w] & ~0xFFFFFFFF) | ($r[$i[3]] & 0xFFFFFFFF);
+                                } else {
+                                    $pages[$p][$w] = ($pages[$p][$w] & 0xFFFFFFFF) | ($r[$i[3]] << 32);
+                                }
+                            } else {
+                                $this->mem->writeN($a, $r[$i[3]], 4);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 72: // IMUL_RR64
+                            $a = $r[$i[3]];
+                            $b = $r[$i[5]];
+                            $p = $a * $b;
+                            if (is_int($p)) {
+                                // No signed overflow: CF = OF = 0, SF/ZF/PF from the result.
+                                $r[$i[3]] = $p;
+                                $this->fop = 0;
+                                $this->fraw = ($p === 0 ? 0x40 : 0) | ($p < 0 ? 0x80 : 0) | self::$parity[$p & 0xFF];
+                            } else {
+                                // PHP returns a float exactly when the signed product overflows: CF = OF = 1.
+                                $p = Arith::mullo64($a, $b);
+                                $r[$i[3]] = $p;
+                                $this->fop = 0;
+                                $this->fraw = 0x801 | ($p === 0 ? 0x40 : 0) | ($p < 0 ? 0x80 : 0) | self::$parity[$p & 0xFF];
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 73: // SHIFT_RI: shl/sal/shr/sar by a non-zero immediate
+                            $d = $i[5];
+                            $c = $i[9];
+                            $op = $i[10];
+                            if ($i[2] === 8) {
+                                $a = $r[$d];
+                                if ($op === 5) {
+                                    $res = ($a >> $c) & (PHP_INT_MAX >> ($c - 1));
+                                    $cf = ($a >> ($c - 1)) & 1;
+                                    $of = ($a >> 63) & 1;
+                                } elseif ($op === 7) {
+                                    $res = $a >> $c;
+                                    $cf = ($a >> ($c - 1)) & 1;
+                                    $of = 0;
+                                } else {
+                                    $res = $a << $c;
+                                    $cf = ($a >> (64 - $c)) & 1;
+                                    $of = (($res >> 63) & 1) ^ $cf;
+                                }
+                                $sf = ($res >> 63) & 1;
+                            } else {
+                                $a = $r[$d] & 0xFFFFFFFF;
+                                if ($op === 5) {
+                                    $res = $a >> $c;
+                                    $cf = ($a >> ($c - 1)) & 1;
+                                    $of = ($a >> 31) & 1;
+                                } elseif ($op === 7) {
+                                    $sa = ($a << 32) >> 32;
+                                    $res = ($sa >> $c) & 0xFFFFFFFF;
+                                    $cf = ($sa >> ($c - 1)) & 1;
+                                    $of = 0;
+                                } else {
+                                    $wide = $a << $c;
+                                    $res = $wide & 0xFFFFFFFF;
+                                    $cf = ($wide >> 32) & 1;
+                                    $of = (($res >> 31) & 1) ^ $cf;
+                                }
+                                $sf = ($res >> 31) & 1;
+                            }
+                            $r[$d] = $res;
+                            $this->fop = 0;
+                            $this->fraw = $cf | self::$parity[$res & 0xFF] | ($res === 0 ? 0x40 : 0) | ($sf << 7) | ($of << 11);
+                            $rip = $i[1];
+                            break;
+                        case 35: // JCC
+                            $cc = $i[10];
+                            $fop = $this->fop;
+                            if ($cc === 4 || $cc === 5) {
+                                // ZF of every lazy kind is "result == 0".
+                                $t = $fop !== 0 ? $this->fr === 0 : ($this->fraw & 0x40) !== 0;
+                                $rip = ($cc === 4) === $t ? $i[9] : $i[1];
+                            } elseif ($fop === 2 && $this->fsz === 64) {
+                                $a = $this->fa;
+                                $b = $this->fb;
+                                $t = match ($cc) {
+                                    2 => ($a ^ PHP_INT_MIN) < ($b ^ PHP_INT_MIN),
+                                    3 => ($a ^ PHP_INT_MIN) >= ($b ^ PHP_INT_MIN),
+                                    6 => ($a ^ PHP_INT_MIN) <= ($b ^ PHP_INT_MIN),
+                                    7 => ($a ^ PHP_INT_MIN) > ($b ^ PHP_INT_MIN),
+                                    12 => $a < $b,
+                                    13 => $a >= $b,
+                                    14 => $a <= $b,
+                                    15 => $a > $b,
+                                    default => $this->cond($cc),
+                                };
+                                $rip = $t ? $i[9] : $i[1];
+                            } else {
+                                $rip = $this->cond($cc) ? $i[9] : $i[1];
+                            }
+                            break;
+                        case 59: // ALU_RR (dst I_RM, src I_REG; no adc/sbb)
+                        case 60: // ALU_RI
+                            $d = $i[5];
+                            $op = $i[10];
+                            if ($i[2] === 8) {
+                                $a = $r[$d];
+                                $b = $i[0] === 59 ? $r[$i[3]] : $i[9];
+                                if ($op === 0) {
+                                    $res = $a + $b;
+                                    if (!is_int($res)) {
+                                        $res = Arith::add64($a, $b);
+                                    }
+                                    $this->fop = 1;
+                                } elseif ($op === 5 || $op === 7) {
+                                    $res = $a - $b;
+                                    if (!is_int($res)) {
+                                        $res = Arith::sub64($a, $b);
+                                    }
+                                    $this->fop = 2;
+                                } else {
+                                    $res = $op === 4 ? $a & $b : ($op === 6 ? $a ^ $b : $a | $b);
+                                    $this->fop = 3;
+                                }
+                                $this->fsz = 64;
+                            } else {
+                                $a = $r[$d] & 0xFFFFFFFF;
+                                $b = $i[0] === 59 ? $r[$i[3]] & 0xFFFFFFFF : $i[9];
+                                if ($op === 0) {
+                                    $res = ($a + $b) & 0xFFFFFFFF;
+                                    $this->fop = 1;
+                                } elseif ($op === 5 || $op === 7) {
+                                    $res = ($a - $b) & 0xFFFFFFFF;
+                                    $this->fop = 2;
+                                } else {
+                                    $res = $op === 4 ? $a & $b : ($op === 6 ? $a ^ $b : $a | $b);
+                                    $this->fop = 3;
+                                }
+                                $this->fsz = 32;
+                            }
+                            $this->fa = $a;
+                            $this->fb = $b;
+                            $this->fr = $res;
+                            if ($op !== 7) {
+                                $r[$d] = $res;
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 61: // TEST_RR
+                            if ($i[2] === 8) {
+                                $this->fr = $r[$i[5]] & $r[$i[3]];
+                                $this->fsz = 64;
+                            } else {
+                                $this->fr = $r[$i[5]] & $r[$i[3]] & 0xFFFFFFFF;
+                                $this->fsz = 32;
+                            }
+                            $this->fop = 3;
+                            $rip = $i[1];
+                            break;
+                        case 62: // INCDEC_R
+                            $d = $i[5];
+                            $this->fcf = $this->getCF();
+                            if ($i[2] === 8) {
+                                $a = $r[$d];
+                                if ($i[10] === 0) {
+                                    $res = $a === PHP_INT_MAX ? PHP_INT_MIN : $a + 1;
+                                    $this->fop = 4;
+                                } else {
+                                    $res = $a === PHP_INT_MIN ? PHP_INT_MAX : $a - 1;
+                                    $this->fop = 5;
+                                }
+                                $this->fsz = 64;
+                            } else {
+                                $a = $r[$d] & 0xFFFFFFFF;
+                                if ($i[10] === 0) {
+                                    $res = ($a + 1) & 0xFFFFFFFF;
+                                    $this->fop = 4;
+                                } else {
+                                    $res = ($a - 1) & 0xFFFFFFFF;
+                                    $this->fop = 5;
+                                }
+                                $this->fsz = 32;
+                            }
+                            $this->fa = $a;
+                            $this->fb = 1;
+                            $this->fr = $res;
+                            $r[$d] = $res;
+                            $rip = $i[1];
+                            break;
+                        case 63: // MOVZX8_LOAD
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            if (isset($pages[$a >> 12])) {
+                                $r[$i[3]] = ($pages[$a >> 12][($a >> 3) & 511] >> (($a & 7) << 3)) & 0xFF;
+                            } else {
+                                $r[$i[3]] = $this->mem->read8($a);
+                            }
+                            $rip = $i[1];
+                            break;
+                        case 64: // CMP_MI
+                            $a = $i[8];
+                            if ($i[5] >= 0) {
+                                $a += $r[$i[5]];
+                            }
+                            if ($i[6] >= 0) {
+                                $a += $r[$i[6]] << $i[7];
+                            }
+                            $b = $i[9];
+                            if ($i[2] === 8) {
+                                if (($a & 7) === 0 && isset($pages[$a >> 12])) {
+                                    $v = $pages[$a >> 12][($a >> 3) & 511];
+                                } else {
+                                    $v = $this->mem->readN($a, 8);
+                                }
+                                $res = $v - $b;
+                                if (!is_int($res)) {
+                                    $res = Arith::sub64($v, $b);
+                                }
+                                $this->fsz = 64;
+                            } else {
+                                $v = $this->mem->readN($a, 4);
+                                $res = ($v - $b) & 0xFFFFFFFF;
+                                $this->fsz = 32;
+                            }
+                            $this->fop = 2;
+                            $this->fa = $v;
+                            $this->fb = $b;
+                            $this->fr = $res;
+                            $rip = $i[1];
+                            break;
+                        case 36: // JMP
+                            $rip = $i[9];
+                            break;
+                        case 41: // SYSCALL
+                            $this->rip = $i[1];
+                            $r[1] = $i[1];
+                            $r[11] = $this->rflags();
+                            $r[0] = $this->sys->syscall($this, $r[0], $r[7], $r[6], $r[2], $r[10], $r[8], $r[9]);
+                            $rip = $this->rip;
+                            if ($this->halted) {
+                                $this->icount += $n;
+                                $n = 0;
+                                $i = null;
+                                $this->rip = $rip;
+                                return;
+                            }
+                            break;
+                        default:
+                            $this->rip = $rip;
+                            $rip = $this->exec($i);
+                    }
                 }
             }
         } catch (MemoryFault $e) {
@@ -830,6 +1242,35 @@ final class Cpu
         }
     }
 
+    /** Drops decoded code, e.g. after munmap/mprotect of executable memory. */
+    public function flushCode(): void
+    {
+        $this->icache = [];
+        $this->blocks = [];
+    }
+
+    /** @return list<array<int, mixed>> */
+    private function decodeBlock(int $rip): array
+    {
+        $block = [];
+        for ($k = 0; $k < 64; $k++) {
+            try {
+                $i = $this->icache[$rip] ?? ($this->icache[$rip] = $this->decoder->decode($rip));
+            } catch (MemoryFault $e) {
+                if ($block === []) {
+                    throw $e;
+                }
+                break; // the next instruction is not executable: end the block here
+            }
+            $block[] = $i;
+            if (isset(self::BLOCK_END[$i[0]])) {
+                break;
+            }
+            $rip = $i[1];
+        }
+        return $block;
+    }
+
     /** @param array<int, mixed> $i */
     private function debugHook(array $i): void
     {
@@ -838,6 +1279,12 @@ final class Cpu
             array_shift($this->history);
         }
         $this->opStats[$i[0]] = ($this->opStats[$i[0]] ?? 0) + 1;
+        $now = hrtime(true);
+        if ($this->lastOp >= 0) {
+            $this->opTime[$this->lastOp] = ($this->opTime[$this->lastOp] ?? 0) + $now - $this->lastT;
+        }
+        $this->lastOp = $i[0];
+        $this->lastT = $now;
         if ($this->tracer !== null) {
             ($this->tracer)($this, $i);
         }
@@ -1463,12 +1910,7 @@ final class Cpu
                 return;
             case Sse::PMOVMSKB:
                 $s = $i[5] << 1;
-                $m = 0;
-                for ($k = 0; $k < 8; $k++) {
-                    $m |= (($x[$s] >> ($k * 8 + 7)) & 1) << $k;
-                    $m |= (($x[$s + 1] >> ($k * 8 + 7)) & 1) << ($k + 8);
-                }
-                $this->setReg($i[3], $i[2] === 8 ? 8 : 4, $m);
+                $this->setReg($i[3], $i[2] === 8 ? 8 : 4, self::byteSignMask($x[$s]) | (self::byteSignMask($x[$s + 1]) << 8));
                 return;
             case Sse::UCOMISD:
                 $a = Arith::f64($x[$d]);
@@ -1554,6 +1996,10 @@ final class Cpu
             case Sse::PUNPCKLQDQ:
                 $x[$d + 1] = $slo;
                 return;
+            case Sse::PCMPEQB:
+                $x[$d] = self::zeroBytes($dlo ^ $slo);
+                $x[$d + 1] = self::zeroBytes($dhi ^ $shi);
+                return;
             case Sse::PSHUFD:
                 $dw = [$slo & 0xFFFFFFFF, ($slo >> 32) & 0xFFFFFFFF, $shi & 0xFFFFFFFF, ($shi >> 32) & 0xFFFFFFFF];
                 $imm = $i[9];
@@ -1565,11 +2011,6 @@ final class Cpu
         $sb = unpack('C16', pack('P2', $slo, $shi));
         $out = [];
         switch ($op) {
-            case Sse::PCMPEQB:
-                for ($k = 1; $k <= 16; $k++) {
-                    $out[] = $db[$k] === $sb[$k] ? 0xFF : 0;
-                }
-                break;
             case Sse::PCMPGTB:
                 for ($k = 1; $k <= 16; $k++) {
                     $out[] = Arith::sext($db[$k], 8) > Arith::sext($sb[$k], 8) ? 0xFF : 0;
@@ -1613,6 +2054,31 @@ final class Cpu
         $q = unpack('P2', pack('C16', ...$out));
         $x[$d] = $q[1];
         $x[$d + 1] = $q[2];
+    }
+
+    /** Bit 7 of each byte of $w gathered into an 8-bit mask (pmovmskb on one qword). */
+    private static function byteSignMask(int $w): int
+    {
+        $m = ($w >> 7) & 0x0101010101010101;
+        $m |= $m >> 7;
+        $m |= $m >> 14;
+        $m |= $m >> 28;
+        return $m & 0xFF;
+    }
+
+    /** 0xFF in every byte of $w that is zero, 0x00 elsewhere (pcmpeqb on x ^ y). */
+    private static function zeroBytes(int $w): int
+    {
+        return self::zeroBytes32($w & 0xFFFFFFFF) | (self::zeroBytes32(($w >> 32) & 0xFFFFFFFF) << 32);
+    }
+
+    private static function zeroBytes32(int $w): int
+    {
+        // High bit of each byte set iff the byte is non-zero; 32-bit halves keep the sums in range.
+        $t = (($w & 0x7F7F7F7F) + 0x7F7F7F7F) | $w;
+        $z = ~$t & 0x80808080;
+        $z >>= 7;
+        return $z * 0xFF;
     }
 
     /**

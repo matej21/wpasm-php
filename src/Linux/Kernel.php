@@ -120,13 +120,17 @@ final class Kernel implements SyscallHandler
             case 9: // mmap
                 return $this->sysMmap($a1, $a2, $a3, $a4, $a5, $a6);
             case 10: // mprotect
-                return $this->mem->protect($a1, $a2, $a3 & 7) ? 0 : -Errno::ENOMEM;
+                if (!$this->mem->protect($a1, $a2, $a3 & 7)) {
+                    return -Errno::ENOMEM;
+                }
+                $cpu->flushCode();
+                return 0;
             case 11: // munmap
                 if (($a1 & Memory::PAGE_MASK) !== 0) {
                     return -Errno::EINVAL;
                 }
                 $this->mem->unmap($a1, $a2);
-                $cpu->icache = [];
+                $cpu->flushCode();
                 return 0;
             case 12: // brk
                 return $this->sysBrk($a1);

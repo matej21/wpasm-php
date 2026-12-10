@@ -27,6 +27,8 @@ final class Gateway
     /** @var null|\Closure(string): void */
     public ?\Closure $trace = null;
     public bool $debug = false;
+    /** @var null|\Closure(\WpasmPhp\Cpu\Cpu, array<int, mixed>): void per-instruction hook (debug only) */
+    public ?\Closure $cpuTracer = null;
     public ?Process $lastProcess = null;
 
     public function __construct(private readonly Config $config)
@@ -144,7 +146,8 @@ final class Gateway
         };
         $kc->stderr = $kc->stdout;
         $proc = new Process(ElfImage::fromFile($this->config->binary), ['wp-fcgi'], $this->config->guestEnv($db), $kc);
-        $proc->cpu->debug = $this->debug;
+        $proc->cpu->debug = $this->debug || $this->cpuTracer !== null;
+        $proc->cpu->tracer = $this->cpuTracer;
         $this->lastProcess = $proc;
         $t1 = hrtime(true);
         $stats->loadSeconds = ($t1 - $t0) / 1e9;
