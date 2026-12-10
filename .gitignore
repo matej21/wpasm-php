@@ -4,3 +4,4 @@
 /dist/
 tests/guest/build/
 tests/diff/build/
+/wasm/node_modules/
