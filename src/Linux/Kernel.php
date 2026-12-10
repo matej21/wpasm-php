@@ -245,12 +245,12 @@ final class Kernel implements SyscallHandler
     /** @return array{int, int} */
     private function now(int $clock): array
     {
-        if ($this->config->fixedTime !== null) {
-            return [$this->config->fixedTime, 0];
-        }
-        if ($clock === 1 || $clock === 4 || $clock === 7) { // MONOTONIC, MONOTONIC_RAW, BOOTTIME
+        if ($clock === 1 || $clock === 4 || $clock === 6 || $clock === 7) { // MONOTONIC(_RAW/_COARSE), BOOTTIME
             $ns = hrtime(true);
             return [intdiv($ns, 1_000_000_000), $ns % 1_000_000_000];
+        }
+        if ($this->config->fixedTime !== null) {
+            return [$this->config->fixedTime, 0];
         }
         [$usec, $sec] = explode(' ', microtime());
         return [(int) $sec, (int) round((float) $usec * 1e9)];

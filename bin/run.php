@@ -23,6 +23,9 @@ foreach ((array) ($opts['header'] ?? []) as $h) {
     [$name, $value] = array_map('trim', explode(':', (string) $h, 2)) + [1 => ''];
     $headers[strtolower($name)] = $value;
 }
+if (isset($opts['data']) && !isset($headers['content-type'])) {
+    $headers['content-type'] = 'application/x-www-form-urlencoded';
+}
 $req = new HttpRequest(
     strtoupper((string) ($opts['method'] ?? (isset($opts['data']) ? 'POST' : 'GET'))),
     (string) ($opts['request'] ?? '/'),

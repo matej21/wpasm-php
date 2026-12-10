@@ -15,7 +15,7 @@ final class KernelConfig
     public string $stdin = '';
     public string $cwd = '/';
     public int $pid = 1000;
-    /** Fixed wall-clock seconds for reproducible runs; null = real time. */
+    /** Fixed wall-clock seconds for reproducible runs (realtime clocks only); null = real time. */
     public ?int $fixedTime = null;
     public bool $collectStats = false;
     /** @var null|\Closure(string): void */
