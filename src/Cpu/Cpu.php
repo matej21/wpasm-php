@@ -1213,11 +1213,9 @@ final class Cpu
         $flags = $this->arithFlags();
         if ($op <= 1) {
             if ($v === 0) {
+                // Zero source: the destination is left untouched (no 32-bit zero-extension either).
                 $this->fop = self::F_RAW;
                 $this->fraw = $flags | self::ZF;
-                if ($size === 4) {
-                    $this->setReg($i[3], 4, $this->r[$i[3]]);
-                }
                 return;
             }
             $idx = $op === 0 ? self::lowestBit($v) : self::highestBit($v);
@@ -1268,6 +1266,9 @@ final class Cpu
         $addr = $i[4] ? $this->ea($i) : 0;
         $dst = $i[4] ? $this->load($addr, $size) : $this->getReg($i[5], $size);
         if ($count === 0) {
+            if (!$i[4] && $size === 4) {
+                $this->setReg($i[5], 4, $dst); // 32-bit destination is still zero-extended
+            }
             return;
         }
         $src = $this->getReg($i[3], $size);
@@ -1494,8 +1495,14 @@ final class Cpu
             case Sse::CVTTSD2SI:
             case Sse::CVTSD2SI:
                 $f = Arith::f64($i[4] ? $this->load($this->ea($i), 8) : $x[$i[5] << 1]);
-                if ($op === Sse::CVTSD2SI) {
-                    $f = round($f, 0, PHP_ROUND_HALF_EVEN);
+                if ($op === Sse::CVTSD2SI && is_finite($f)) {
+                    // Round half to even (MXCSR default); PHP's round() pre-rounds and is not exact.
+                    $fl = floor($f);
+                    $diff = $f - $fl;
+                    if ($diff > 0.5 || ($diff === 0.5 && fmod($fl, 2.0) !== 0.0)) {
+                        $fl += 1.0;
+                    }
+                    $f = $fl;
                 }
                 $sz = $i[2];
                 $limit = $sz === 8 ? 9.2233720368547758E18 : 2147483648.0;
