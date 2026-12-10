@@ -1,0 +1,382 @@
+  26662  E8 -                         call
+  22730  REX.W 89 reg                 mov
+  12629  REX.W 8D rip                 lea
+   4677  REX.W 85 reg                 test
+   4480  BE -                         mov
+   4268  31 reg                       xor
+   3836  74 -                         je
+   2564  REX.W 8B sib                 mov
+   2477  REX.W 8B mem                 mov
+   2098  REX.W 8D sib                 lea
+   2039  C3 -                         ret
+   1894  75 -                         jne
+   1858  EB -                         jmp
+   1552  0F84 -                       je
+   1490  5B -                         pop
+   1479  REX.W 89 sib                 mov
+   1422  REX.W 8B rip                 mov
+   1421  BA -                         mov
+   1250  REX.W 83/0 reg               add
+   1153  53 -                         push
+   1139  E9 -                         jmp
+   1063  5C -                         pop
+    939  REX.W 83/5 reg               sub
+    844  54 -                         push
+    815  5D -                         pop
+    762  REX.W 83/7 mem               cmp
+    730  REX.W 39 reg                 cmp
+    697  REX.W FF/0 reg               inc
+    644  55 -                         push
+    635  3C -                         cmp
+    625  5E -                         pop
+    576  85 reg                       test
+    554  5F -                         pop
+    544  REX.W 83/7 reg               cmp
+    531  REX.W 89 mem                 mov
+    485  0F85 -                       jne
+    450  REX.W 89 rip                 mov
+    437  56 -                         push
+    435  73 -                         jae
+    379  50 -                         push
+    371  BF -                         mov
+    355  57 -                         push
+    353  B8 -                         mov
+    304  B9 -                         mov
+    300  72 -                         jb
+    289  REX.W C7/0 sib               mov
+    280  89 reg                       mov
+    266  REX.W 83/7 sib               cmp
+    266  80/7 reg                     cmp
+    250  REX.W 8D mem                 lea
+    245  REX.W 83/7 rip               cmp
+    223  0F83 -                       jae
+    218  REX.W C7/0 mem               mov
+    206  0FB6 sib                     movzx
+    190  83/7 reg                     cmp
+    185  REX.W 29 reg                 sub
+    183  77 -                         ja
+    182  REX.W 01 reg                 add
+    170  8A sib                       mov
+    161  80/7 sib                     cmp
+    150  REX.W C7/0 rip               mov
+    149  7E -                         jle
+    147  76 -                         jbe
+    145  REX.W FF/1 reg               dec
+    144  80/7 mem                     cmp
+    121  FF/0 reg                     inc
+    117  78 -                         js
+    115  58 -                         pop
+    110  REX.W C7/0 reg               mov
+    109  0F88 -                       js
+     86  0FB6 mem                     movzx
+     86  59 -                         pop
+     84  REX.W 81/0 reg               add
+     82  7C -                         jl
+     82  7D -                         jge
+     75  0F87 -                       ja
+     72  51 -                         push
+     69  REX.W 81/7 reg               cmp
+     69  C6/0 sib                     mov
+     69  8B sib                       mov
+     68  REX.W 3B sib                 cmp
+     66  REX.W FF/0 mem               inc
+     65  REX.W C1/4 reg               shl
+     65  REX.W 6B reg                 imul
+     64  C6/0 mem                     mov
+     63  88 sib                       mov
+     63  83/5 reg                     sub
+     62  REX.W 3B mem                 cmp
+     59  0FB6 reg                     movzx
+     58  3D -                         cmp
+     58  0F82 -                       jb
+     57  REX.W F7/6 reg               div
+     55  REX.W 81/5 reg               sub
+     55  83/4 reg                     and
+     53  79 -                         jns
+     52  B6 -                         mov
+     51  8B mem                       mov
+     49  0F05 -                       syscall
+     48  8A mem                       mov
+     48  5A -                         pop
+     48  7F -                         jg
+     47  REX.W 3D -                   cmp
+     44  89 mem                       mov
+     44  88 mem                       mov
+     42  81/7 reg                     cmp
+     42  BD -                         mov
+     40  39 reg                       cmp
+     38  C1/5 reg                     shr
+     37  66 CS 0F1F/0 sib             cs
+     37  0F8E -                       jle
+     37  C1/4 reg                     shl
+     36  REX.W 03 sib                 add
+     36  09 reg                       or
+     35  C7/0 sib                     mov
+     35  0FB7 mem                     movzx
+     35  REX.W 69 reg                 imul
+     33  REX.W C1/5 reg               shr
+     33  BB -                         mov
+     33  REX.W 09 reg                 or
+     31  0F1F/0 mem                   nop
+     31  0F95 reg                     setne
+     31  REX.W FF/0 sib               inc
+     30  89 sib                       mov
+     30  REX.W 03 mem                 add
+     28  REX.W 0FAF reg               imul
+     28  52 -                         push
+     28  01 reg                       add
+     27  REX.W 3B rip                 cmp
+     25  0F8C -                       jl
+     25  0FB7 sib                     movzx
+     25  REX.W D3/4 reg               shl
+     24  REX.W F7/3 reg               neg
+     24  3A sib                       cmp
+     24  REX.W 39 mem                 cmp
+     22  25 -                         and
+     22  REX.W F7/0 reg               test
+     21  84 reg                       test
+     21  66 89 mem                    mov
+     21  0F8D -                       jge
+     20  66 C7/0 sib                  mov
+     20  REX.W D1/4 reg               shl
+     20  REX.W 09 mem                 or
+     20  0D -                         or
+     19  REX.W 31 reg                 xor
+     19  38 reg                       cmp
+     19  0F1F/0 sib                   nop
+     18  66 89 sib                    mov
+     18  80/5 reg                     sub
+     18  F2 REX.W 0F2A reg            cvtsi2sd
+     17  0F86 -                       jbe
+     17  66 0F1F/0 sib                nop
+     17  0C -                         or
+     17  REX.W 99 -                   cqo
+     17  REX.W F7/7 reg               idiv
+     16  04 -                         add
+     16  FF/1 reg                     dec
+     15  REX.W 83/4 reg               and
+     15  REX.W F7/0 mem               test
+     15  83/0 reg                     add
+     14  FF/2 reg                     call
+     14  REX.W 81/4 reg               and
+     14  80/0 reg                     add
+     14  67 8D mem                    lea
+     14  REX.W F7/0 sib               test
+     13  REX.W B8 -                   movabs
+     13  REX.W 2B sib                 sub
+     13  0F8F -                       jg
+     13  90 -                         nop
+     13  29 reg                       sub
+     13  REX.W 39 rip                 cmp
+     13  REX.W 0B mem                 or
+     12  81/4 reg                     and
+     12  66 90 -                      xchg
+     12  REX.W 39 sib                 cmp
+     12  6B reg                       imul
+     12  21 reg                       and
+     11  86 reg                       xchg
+     11  38 sib                       cmp
+     11  81/7 sib                     cmp
+     11  66 81/7 sib                  cmp
+     11  REX.W 83/1 reg               or
+     11  REX.W 05 -                   add
+     10  BC -                         mov
+     10  REX.W FF/0 rip               inc
+     10  REX.W 21 reg                 and
+      9  F2 0F11 sib                  movsd
+      9  F2 0F10 sib                  movsd
+      9  01 mem                       add
+      9  F2 0F58 reg                  addsd
+      8  REX.W 01 sib                 add
+      8  FC -                         cld
+      8  66 0FEF reg                  pxor
+      8  FF/0 sib                     inc
+      8  REX.W BB -                   movabs
+      8  0F94 reg                     sete
+      8  D3/4 reg                     shl
+      8  REX.W 0FAB mem               bts
+      8  88 reg                       mov
+      8  REX.W FF/1 sib               dec
+      8  D1/4 reg                     shl
+      7  REX.W B9 -                   movabs
+      7  70 -                         jo
+      7  REX.W FF/1 mem               dec
+      7  0FA3 reg                     bt
+      7  C7/0 mem                     mov
+      7  REX.W 81/7 sib               cmp
+      7  03 sib                       add
+      7  REX.W 2D -                   sub
+      6  REX.W 29 sib                 sub
+      6  F3 0F7F mem                  movdqu
+      6  F7/2 reg                     not
+      6  66 0F57 reg                  xorpd
+      6  66 0F2E reg                  ucomisd
+      6  REX.W 83/0 mem               add
+      6  83/6 reg                     xor
+      6  66 C7/0 mem                  mov
+      6  REX.W 23 mem                 and
+      6  B3 -                         mov
+      6  33 sib                       xor
+      6  REX.W 01 mem                 add
+      6  69 reg                       imul
+      5  REX.W D1/5 reg               shr
+      5  F2 0F10 mem                  movsd
+      5  0F8A -                       jp
+      5  REX.W 81/7 mem               cmp
+      5  3A mem                       cmp
+      5  0FC8 -                       bswap
+      5  81/7 mem                     cmp
+      5  F7/0 reg                     test
+      5  66 81/7 mem                  cmp
+      5  0FAE/5 reg                   lfence
+      5  F3 AB -                      rep
+      4  F3 A4 -                      rep
+      4  66 0F74 reg                  pcmpeqb
+      4  66 0FD7 reg                  pmovmskb
+      4  0FBC reg                     bsf
+      4  2C -                         sub
+      4  83/7 sib                     cmp
+      4  REX.W F7/2 mem               not
+      4  8D sib                       lea
+      4  39 mem                       cmp
+      4  REX.W 81/7 rip               cmp
+      4  REX.W FF/1 rip               dec
+      4  2D -                         sub
+      4  67 8D sib                    lea
+      4  F2 0F10 rip                  movsd
+      4  F2 0F59 reg                  mulsd
+      4  REX.W 83/1 sib               or
+      4  F2 0F59 sib                  mulsd
+      4  REX.W BA -                   movabs
+      4  66 REX.W 0F7E reg            movq
+      4  REX.W 0FBA/6 reg             btr
+      4  D1/5 reg                     shr
+      4  FF/0 rip                     inc
+      4  REX.W 0FB7 sib               movzx
+      4  REX.W 0F45 reg               cmovne
+      4  REX.W 0B rip                 or
+      4  F2 0F5C reg                  subsd
+      4  F2 REX.W 0F2A sib            cvtsi2sd
+      3  F3 REX.W AB -                rep
+      3  F3 0F6F mem                  movdqu
+      3  F3 0F6F sib                  movdqu
+      3  REX.W 0FA3 sib               bt
+      3  REX.W F7/4 reg               mul
+      3  8D mem                       lea
+      3  REX.W D3/5 reg               shr
+      3  FE/0 sib                     inc
+      3  REX.W BC -                   movabs
+      3  F2 0F59 mem                  mulsd
+      3  F2 0F5E mem                  divsd
+      3  F2 0F5E sib                  divsd
+      3  F7/6 reg                     div
+      3  83/1 reg                     or
+      3  0F9D reg                     setge
+      3  0FAE/7 reg                   sfence
+      3  0F89 -                       jns
+      3  REX.W 2B rip                 sub
+      3  FF/6 mem                     push
+      3  REX.W 83/6 reg               xor
+      3  B2 -                         mov
+      2  AC -                         lods
+      2  AA -                         stos
+      2  00 mem                       .......?
+      2  REX.W 0FA3 mem               bt
+      2  81/1 reg                     or
+      2  REX.W 93 -                   xchg
+      2  REX.W 33 mem                 xor
+      2  REX.W 63 sib                 movsxd
+      2  FF/4 reg                     jmp
+      2  80/1 reg                     or
+      2  C1/0 reg                     rol
+      2  66 FF/0 sib                  inc
+      2  F2 0F2A reg                  cvtsi2sd
+      2  F2 0F59 rip                  mulsd
+      2  REX.W 0FBA/4 reg             bt
+      2  REX.W A9 -                   test
+      2  0FAF reg                     imul
+      2  0F9F reg                     setg
+      2  66 8B mem                    mov
+      2  66 3D -                      cmp
+      2  LOCK REX.W FF/0 mem          lock
+      2  F3 90 -                      pause
+      2  REX.W 0FB6 mem               movzx
+      2  0F98 reg                     sets
+      2  34 -                         xor
+      2  F7/3 reg                     neg
+      2  F2 0F10 reg                  movsd
+      2  3B sib                       cmp
+      2  REX.W 33 rip                 xor
+      1  F4 -                         hlt
+      1  REX.W BF -                   movabs
+      1  FF/4 mem                     jmp
+      1  REX.W F7/2 reg               not
+      1  FD -                         std
+      1  66 REX.W 0F6E reg            movq
+      1  66 0F6C reg                  punpcklqdq
+      1  F2 AE -                      repnz
+      1  66 0F6E reg                  movd
+      1  66 0F60 reg                  punpcklbw
+      1  66 0F61 reg                  punpcklwd
+      1  66 0F70 reg                  pshufd
+      1  0FB3 reg                     btr
+      1  REX.W 0FAB sib               bts
+      1  38 mem                       cmp
+      1  FF/1 sib                     dec
+      1  F2 REX.W 0F2C mem            cvttsd2si
+      1  66 0F2E mem                  ucomisd
+      1  08 sib                       or
+      1  0FAB reg                     bts
+      1  REX.W C1/0 reg               rol
+      1  DE reg                       ........K...p...
+      1  B4 -                         ................
+      1  D3/0 reg                     rol
+      1  D1/0 reg                     rol
+      1  REX.W 0FC8 -                 bswap
+      1  D3/5 reg                     shr
+      1  66 03 sib                    add
+      1  REX.W 29 mem                 sub
+      1  REX.W 81/6 reg               xor
+      1  05 -                         add
+      1  F2 REX.W 0F2A mem            cvtsi2sd
+      1  F2 0F5E reg                  divsd
+      1  66 0F2E rip                  ucomisd
+      1  F2 0F58 rip                  addsd
+      1  F2 REX.W 0F2C reg            cvttsd2si
+      1  REX.W F7/6 sib               div
+      1  REX.W 0FBA/5 reg             bts
+      1  REX.W 83/2 reg               adc
+      1  66 0F57 rip                  xorpd
+      1  FF/6 sib                     push
+      1  32 sib                       xor
+      1  30 sib                       xor
+      1  REX.W 2B mem                 sub
+      1  REX.W 03 rip                 add
+      1  0FCE -                       bswap
+      1  0FCF -                       bswap
+      1  0FB7 reg                     movzx
+      1  0F9C reg                     setl
+      1  0F9E reg                     setle
+      1  LOCK REX.W 0FB1 mem          lock
+      1  A9 -                         test
+      1  35 -                         xor
+      1  30 reg                       xor
+      1  FE/1 sib                     dec
+      1  66 3B mem                    cmp
+      1  66 8B rip                    mov
+      1  C7/0 rip                     mov
+      1  REX.W 0FB7 rip               movzx
+      1  0FB6 rip                     movzx
+      1  66 0F6F rip                  movdqa
+      1  REX.W 25 -                   and
+      1  REX.W 0D -                   or
+      1  3B mem                       cmp
+      1  23 mem                       and
+      1  REX.W 87 mem                 xchg
+      1  C6/0 rip                     mov
+      1  REX.W 87 reg                 xchg
+      1  F6/0 reg                     test
+      1  8F/0 mem                     pop
+      1  2B sib                       sub
+      1  F2 0F5E rip                  divsd
+      1  REX.W 0B sib                 or
