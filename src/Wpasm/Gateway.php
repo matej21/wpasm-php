@@ -137,7 +137,7 @@ final class Gateway
         $kc->database = $db;
         $kc->cwd = rtrim($this->config->abspath, '/') ?: '/';
         $kc->fixedTime = $this->config->fixedTime;
-        $kc->connections = [Protocol::encodeRequest($this->params($req, $script, $query), $req->body)];
+        $request = Protocol::encodeRequest($this->params($req, $script, $query), $req->body);
         $kc->trace = $this->trace;
         $kc->collectStats = $this->debug;
         $stderr = '';
@@ -154,11 +154,23 @@ final class Gateway
         try {
             $budget = $this->config->maxInstructions;
             $deadline = $this->config->timeLimit > 0 ? $t1 + (int) ($this->config->timeLimit * 1e9) : PHP_INT_MAX;
-            while (true) {
-                $proc->cpu->run(min($budget, 50_000_000));
-                $budget = $this->config->maxInstructions - $proc->cpu->icount;
-                if ($proc->cpu->halted || $budget <= 0 || hrtime(true) > $deadline) {
-                    break;
+            // Phase 1: startup until the guest blocks in accept() with no client queued.
+            // Phase 2: queue the request; the guest retries accept() after EINTR and serves it.
+            foreach ([null, $request] as $connection) {
+                if ($connection !== null) {
+                    if ($proc->kernel->haltReason !== 'accept') {
+                        break; // startup did not reach accept(): exited or hit a limit
+                    }
+                    $stats->startupInstructions = $proc->cpu->icount;
+                    $stats->startupSeconds = (hrtime(true) - $t1) / 1e9;
+                    $kc->connections[] = $connection;
+                }
+                while (true) {
+                    $proc->cpu->run(min($budget, 50_000_000));
+                    $budget = $this->config->maxInstructions - $proc->cpu->icount;
+                    if ($proc->cpu->halted || $budget <= 0 || hrtime(true) > $deadline) {
+                        break;
+                    }
                 }
             }
         } catch (CpuFault $e) {
@@ -167,7 +179,10 @@ final class Gateway
             return new HttpResult(502, [['Content-Type', 'text/plain']], "Bad Gateway: the emulated guest faulted\n", $stats, $stderr . Diagnostics::faultReport($e, $proc));
         }
         $this->finishStats($stats, $proc, $t1);
-        if (!$proc->cpu->halted) {
+        if ($proc->kernel->exitCode !== null) {
+            return new HttpResult(502, [['Content-Type', 'text/plain']], "Bad Gateway: the guest exited with status {$proc->kernel->exitCode}\n", $stats, $stderr);
+        }
+        if (!$proc->cpu->halted || $stats->startupInstructions === 0) {
             $stats->haltReason = 'limit';
             return new HttpResult(504, [['Content-Type', 'text/plain']], "Gateway Timeout: guest instruction or time limit reached\n", $stats, $stderr);
         }

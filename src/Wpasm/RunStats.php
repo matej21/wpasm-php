@@ -9,6 +9,7 @@ final class RunStats
 {
     public int $instructions = 0;
     public int $startupInstructions = 0;
+    public float $startupSeconds = 0.0;
     public float $loadSeconds = 0.0;
     public float $runSeconds = 0.0;
     public float $dbWaitSeconds = 0.0;
@@ -23,9 +24,11 @@ final class RunStats
             return "static file (no emulation)\n";
         }
         return sprintf(
-            "instructions: %d (%.2f M/s), run %.3f s (db wait %.3f s), load %.3f s, PHP peak %.1f MiB, guest resident %.1f MiB, halt: %s\n",
+            "instructions: %d (%.2f M/s), startup %d instr / %.3f s, run %.3f s (db wait %.3f s), load %.3f s, PHP peak %.1f MiB, guest resident %.1f MiB, halt: %s\n",
             $this->instructions,
             $this->runSeconds > 0 ? $this->instructions / $this->runSeconds / 1e6 : 0,
+            $this->startupInstructions,
+            $this->startupSeconds,
             $this->runSeconds,
             $this->dbWaitSeconds,
             $this->loadSeconds,
