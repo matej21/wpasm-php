@@ -34,6 +34,7 @@ foreach ($uris as $uri) {
         memory_reset_peak_usage();
         $q0 = $connector?->adapter->queries ?? 0;
         $s0 = $connector?->adapter->querySeconds ?? 0.0;
+        $e0 = $connector !== null ? count($connector->logger->messages) : 0;
         $t = hrtime(true);
         $gw = new Gateway($config);
         $res = $gw->handle(new HttpRequest('GET', $uri, ['host' => 'localhost']));
@@ -54,7 +55,7 @@ foreach ($uris as $uri) {
             'wallSeconds' => round($wall, 4),
             'sqliteQueries' => $connector !== null ? $connector->adapter->queries - $q0 : null,
             'sqliteSeconds' => $connector !== null ? round($connector->adapter->querySeconds - $s0, 4) : null,
-            'shimErrors' => $connector?->logger->messages,
+            'shimErrors' => $connector !== null ? array_slice($connector->logger->messages, $e0) : null,
             'peakMiB' => round(memory_get_peak_usage() / 1048576, 1),
             'peakRealMiB' => round(memory_get_peak_usage(true) / 1048576, 1),
             'stderr' => substr($res->guestStderr, 0, 300),
