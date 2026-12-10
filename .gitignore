@@ -1,4 +1,6 @@
 /vendor-src/
 /guest/
 /var/
+/dist/
 tests/guest/build/
+tests/diff/build/

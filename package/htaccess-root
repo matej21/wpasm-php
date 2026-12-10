@@ -1,0 +1,8 @@
+# WPASM-PHP: send every request to index.php (static assets are served from app/guest/static).
+DirectoryIndex index.php
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^app(/|$) - [F,L]
+    RewriteCond %{REQUEST_URI} !^/index\.php$
+    RewriteRule ^ index.php [L,QSA]
+</IfModule>

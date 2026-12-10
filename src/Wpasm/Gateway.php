@@ -81,7 +81,10 @@ final class Gateway
             return $this->plain(404, "Not Found\n");
         }
         $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-        return new HttpResult(200, [['Content-Type', self::MIME[$ext] ?? 'application/octet-stream']], (string) file_get_contents($file), new RunStats());
+        return new HttpResult(200, [
+            ['Content-Type', self::MIME[$ext] ?? 'application/octet-stream'],
+            ['Cache-Control', 'public, max-age=86400'],
+        ], (string) file_get_contents($file), new RunStats());
     }
 
     /** @return array<string, string> */

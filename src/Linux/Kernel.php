@@ -595,7 +595,7 @@ final class Kernel implements SyscallHandler
         }
         $errno = 0;
         $errstr = '';
-        $stream = @stream_socket_client("tcp://{$db->connectHost}:{$db->port}", $errno, $errstr, 10.0);
+        $stream = @stream_socket_client($db->streamUrl(), $errno, $errstr, 10.0);
         if ($stream === false) {
             return -Errno::ECONNREFUSED;
         }

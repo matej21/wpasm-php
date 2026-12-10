@@ -16,6 +16,8 @@ final class Config
     public string $dbUser = 'wp';
     public string $dbPass = 'wppass';
     public string $dbName = 'wordpress';
+    /** Host Unix socket of the database; the guest still sees an IPv4 endpoint (dbHost:dbPort). */
+    public ?string $dbSocket = null;
     public string $tablePrefix = 'wp_';
     /** Guest instruction budget per request (protects the host from a runaway guest). */
     public int $maxInstructions = 2_000_000_000;
@@ -50,6 +52,8 @@ final class Config
         $c->dbUser = (string) $env('WPASM_DB_USER', $values['db_user'] ?? $c->dbUser);
         $c->dbPass = (string) $env('WPASM_DB_PASS', $values['db_pass'] ?? $c->dbPass);
         $c->dbName = (string) $env('WPASM_DB_NAME', $values['db_name'] ?? $c->dbName);
+        $socket = $env('WPASM_DB_SOCKET', $values['db_socket'] ?? null);
+        $c->dbSocket = is_string($socket) && $socket !== '' ? $socket : null;
         $c->tablePrefix = (string) $env('WPASM_TABLE_PREFIX', $values['table_prefix'] ?? $c->tablePrefix);
         $c->maxInstructions = (int) $env('WPASM_MAX_INSTRUCTIONS', $values['max_instructions'] ?? $c->maxInstructions);
         $c->timeLimit = (float) $env('WPASM_TIME_LIMIT', $values['time_limit'] ?? $c->timeLimit);
@@ -58,6 +62,9 @@ final class Config
 
     public function database(): DatabaseEndpoint
     {
+        if ($this->dbSocket !== null) {
+            return new DatabaseEndpoint('127.0.0.1', $this->dbPort, 'unix://' . $this->dbSocket);
+        }
         return DatabaseEndpoint::fromHost($this->dbHost, $this->dbPort);
     }
 

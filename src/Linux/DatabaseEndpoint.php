@@ -6,7 +6,7 @@ namespace WpasmPhp\Linux;
 
 /**
  * The only TCP destination the guest may connect to. The guest is given $ip (an IPv4 literal);
- * the host connects to $connectHost, which may be a hostname.
+ * the host connects to $connectHost: a hostname or IP (TCP to $port), or a unix:// socket URL.
  */
 final class DatabaseEndpoint
 {
@@ -15,6 +15,11 @@ final class DatabaseEndpoint
         public readonly int $port,
         public readonly string $connectHost,
     ) {
+    }
+
+    public function streamUrl(): string
+    {
+        return str_starts_with($this->connectHost, 'unix://') ? $this->connectHost : "tcp://{$this->connectHost}:{$this->port}";
     }
 
     public static function fromHost(string $host, int $port): self

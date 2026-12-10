@@ -11,7 +11,8 @@ use WpasmPhp\Wpasm\Config;
 use WpasmPhp\Wpasm\Gateway;
 use WpasmPhp\Wpasm\HttpRequest;
 
-$base = dirname(__DIR__);
+// The shared-hosting package defines WPASM_PHP_BASE (its app/ directory) before including this file.
+$base = defined('WPASM_PHP_BASE') ? (string) constant('WPASM_PHP_BASE') : dirname(__DIR__);
 $values = is_file($base . '/config.php') ? require $base . '/config.php' : [];
 $config = Config::fromArray(is_array($values) ? $values : [], $base);
 set_time_limit($config->timeLimit > 0 ? (int) ceil($config->timeLimit) + 5 : 0);
