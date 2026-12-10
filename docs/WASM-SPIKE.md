@@ -130,7 +130,7 @@ a module.
   - `/wp-admin`, `/wp-login.php`, comments, registration, xmlrpc, trackbacks and `wp-pass.php`
     return 403, case-insensitive and with any leading slashes.
 
-  `wasm/tests/read-only-test.php` covers 17 cases, encoded ones included (`/wp-login%2ephp`,
+  `wasm/tests/read-only-test.php` covers 18 cases, encoded ones included (`/wp-login%2ephp`,
   `/wp-%61dmin/`, `//wp-admin/`), natively and in php-wasm. The live Worker returns 403 for
   these. Every request also starts from a fresh copy of the seed database, and the guest file
   system is read-only.
@@ -208,3 +208,6 @@ Worker ends it.
 
   Won't fix (spike): base64 in the JSON (bodies are under 30 KB); the private-symbol memory probe
   (measurement only, php-wasm has no public accessor).
+- Deploy round 2 (Claude subagent, `f3f9285`): `approve`. One nit fixed in the next commit:
+  `/wp-admin%3F/` passed the rule. It was not exploitable (an empty 200), but it cost a full page;
+  now 403 live.

@@ -31,7 +31,7 @@ if ($in['read_only']) {
     $path = rawurldecode($q === false ? $in['uri'] : substr($in['uri'], 0, $q));
     $refusal = match (true) {
         $in['method'] !== 'GET' && $in['method'] !== 'HEAD' => [405, 'This read-only demo does not accept form submissions.'],
-        preg_match('#^/+(wp-admin(/|$)|wp-login\.php|wp-comments-post\.php|wp-register\.php|xmlrpc\.php|wp-trackback\.php|wp-pass\.php)#i', $path) === 1
+        preg_match('#^/+(wp-admin([/?]|$)|wp-login\.php|wp-comments-post\.php|wp-register\.php|xmlrpc\.php|wp-trackback\.php|wp-pass\.php)#i', $path) === 1
             => [403, 'Logging in, the admin and comments are disabled in this read-only demo.'],
         default => null,
     };

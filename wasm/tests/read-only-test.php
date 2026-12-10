@@ -27,7 +27,7 @@ function entry(string $method, string $uri): int
 $cases = [
     ['GET', '/wp-login.php', 403], ['GET', '/wp-login%2ephp', 403], ['GET', '/wp-login%2Ephp?action=logout', 403],
     ['GET', '/WP-LOGIN.PHP', 403], ['GET', '/wp-%61dmin/', 403], ['GET', '//wp-admin/edit.php', 403],
-    ['GET', '/wp-admin', 403], ['GET', '/xmlrpc%2ephp', 403], ['GET', '/wp-comments-post.php', 403],
+    ['GET', '/wp-admin', 403], ['GET', '/wp-admin%3F/', 403], ['GET', '/xmlrpc%2ephp', 403], ['GET', '/wp-comments-post.php', 403],
     ['GET', '/wp-trackback.php?p=1', 403], ['GET', '/wp-pass.php', 403], ['GET', '/wp-register.php', 403],
     ['POST', '/', 405], ['POST', '/wp-login.php', 405], ['PUT', '/index.php', 405],
     ['GET', '/wp-content/themes/default/style.css', 200], ['GET', '/wp-login.php.css', 403], // prefix match: over-blocking a non-existent path is the safe side
