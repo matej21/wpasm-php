@@ -5,17 +5,22 @@
 	<title>WPASM in PHP in WebAssembly</title>
 	<style>
 		body { font: 14px system-ui, sans-serif; margin: 0; display: flex; flex-direction: column; height: 100vh; }
-		header { padding: 8px 12px; background: #222; color: #eee; }
-		header code { color: #9cf; }
-		iframe { flex: 1; border: 0; width: 100%; }
+		header { padding: 6px 12px; background: #222; color: #eee; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+		header form { display: flex; gap: 4px; }
+		header input { width: 22em; font: inherit; }
+		#status { color: #9cf; }
+		iframe { flex: 1; border: 0; width: 100%; background: #fff; }
 	</style>
 </head>
 <body>
 	<header>
-		WASM &rarr; PHP 8.3 &rarr; x86-64 emulator &rarr; WPASM, DB: SQLite via the MySQL shim.
-		<span id="status">loading&hellip;</span>
+		<span>WASM &rarr; PHP 8.3 &rarr; x86-64 emulator &rarr; WPASM &rarr; SQLite (<span id="mode"></span>)</span>
+		<form id="go"><input id="uri" aria-label="Path" value="/" /><button>Go</button></form>
+		<button id="reset" type="button">Reset database</button>
+		<span id="status" role="status">loading PHP&hellip;</span>
 	</header>
-	<iframe id="page" title="WPASM homepage" sandbox=""></iframe>
+	<!-- Same origin, forms on, no allow-scripts: the page routes links and forms itself; guest scripts do not run. -->
+	<iframe id="page" title="WPASM" sandbox="allow-same-origin allow-forms"></iframe>
 	<script type="module" src="./main.js"></script>
 </body>
 </html>

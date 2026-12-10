@@ -8,6 +8,15 @@
     "@php-wasm/web": "^3.1.68"
   },
   "devDependencies": {
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "wrangler": "^4.173.1"
+  },
+  "scripts": {
+    "web:build": "node tools/build-bundle.mjs && vite build && node -e \"for (const f of require('fs').readdirSync('dist-web/browser/assets')) if (f.endsWith('.so')) require('fs').rmSync('dist-web/browser/assets/' + f)\"",
+    "web:build:public": "VITE_READ_ONLY=1 npm run web:build",
+    "web:preview": "vite preview --port 18140 --strictPort --host 127.0.0.1",
+    "worker:dev": "cd worker && wrangler dev --port 18141 --ip 127.0.0.1",
+    "worker:deploy": "npm run web:build:public && cd worker && wrangler deploy",
+    "worker:tail": "cd worker && wrangler tail --format json"
   }
 }

@@ -11,6 +11,7 @@ const roots = [
 	['config.php', null],
 	['wasm/bootstrap.php', null],
 	['wasm/bench-entry.php', null],
+	['wasm/worker-entry.php', null],
 	['wasm/sqlite-seed.php', null],
 	['wasm/sql-split.php', null],
 	['wasm/src', /\.php$/],

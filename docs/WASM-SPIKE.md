@@ -1,9 +1,12 @@
 # Spike T3140: the emulator inside php-wasm
 
-**TLDR.** The chain WASM → PHP 8.3 → x86-64 emulator → WPASM works in Node, in Node with no
-sockets at all (SQLite behind an in-process MySQL shim), and in a browser tab. php-wasm runs the
-emulator 3.2-3.4x slower than native PHP without JIT: about 4.0 s per homepage. Cloudflare
-Workers would fit the paid plan's CPU and bundle limits, but memory is at about 120 of 128 MB.
+**TLDR.** The chain WASM → PHP 8.3 → x86-64 emulator → WPASM works:
+- in Node, also with no sockets at all (SQLite behind an in-process MySQL shim);
+- in a browser tab, with the theme, links, forms, login and a database kept in IndexedDB;
+- on Cloudflare Workers, live at <https://wpasm-php-wasm.matej21.workers.dev> as a read-only demo.
+
+php-wasm runs the emulator 3.2-3.4x slower than native PHP without JIT: about 4.0 s per homepage
+locally. A deployed Worker spends 6.9-10.9 s of CPU per warm homepage and 10.9-19.7 s cold.
 
 ## Setup
 
@@ -14,7 +17,10 @@ cpu-lease run -n 2 --no-smt -- node --experimental-wasm-jspi wasm/run-node.mjs -
 cpu-lease run -n 2 --no-smt -- node --experimental-wasm-jspi wasm/run-node.mjs --db=sqlite --runs=5 / # SQLite shim
 PHP_NET=host cpu-lease run -n 2 --no-smt -- tools/php wasm/bench-native.php 5 - - /                   # native baseline
 PHP_NET=host cpu-lease run -n 2 -- tools/php wasm/tools/compare-sqlite.php var/wasm/wordpress.sqlite   # MariaDB vs SQLite, 44 requests
-cd wasm && node tools/build-bundle.mjs && npx vite build && npx vite preview                           # browser page
+cd wasm && npm run web:build && npm run web:preview    # browser demo, writable, at http://127.0.0.1:18140/
+cd wasm && npm run worker:dev                           # the Worker in local workerd at http://127.0.0.1:18141/
+CLOUDFLARE_ACCOUNT_ID=<id> npm --prefix wasm run worker:deploy   # read-only browser build + Worker
+CLOUDFLARE_ACCOUNT_ID=<id> npm --prefix wasm run worker:tail     # live logs with cpuTime per request
 ```
 
 Without `--experimental-wasm-jspi`, Node 24 uses php-wasm's asyncify build.
@@ -81,33 +87,84 @@ own MySQL client code runs unchanged.
 
 ### Step 3: the browser
 
-`wasm/web` loads `@php-wasm/web` 8.3 and writes 122 files (3.67 MiB) into MEMFS, then renders the
-requested URI: the PHP sources, `guest/wp-fcgi`, the static files and the seeded SQLite database.
-The page shows the HTML in a sandboxed `srcdoc` iframe. The theme's CSS and links are not served
-yet, so the page is unstyled and its links are dead.
+`wasm/web` writes 124 files (3.68 MiB) into php-wasm's MEMFS: the PHP sources, `guest/wp-fcgi`,
+the static files and the seeded SQLite database. Each request goes through `wasm/worker-entry.php`,
+the same entry the Worker uses.
 
-## Cloudflare Workers estimate (not deployed)
+- **Rendering.** Pages show in an iframe sandboxed with `allow-same-origin allow-forms` and no
+  scripts.
+- **Static files.** Theme CSS, inline `<style>` and its `url()` references, and images are
+  fetched through the emulator's static-file path and turned into blob URLs.
+- **Navigation.** Link clicks and form submits (GET and POST) become emulated requests, with a
+  cookie jar and redirects.
+- **Persistence.** After every non-GET request the SQLite file is saved to IndexedDB and restored
+  on load. "Reset database" drops it.
 
-| Limit | Measured | Verdict |
-| --- | --- | --- |
-| CPU per request: Free 10 ms; Paid 30 s by default, configurable up to 5 min | about 4.0 s CPU for `/` (V8 is the engine in Node and workerd; Node `user` time 4.74 s for one cold run including boot); `/?p=6` has 13.5M instructions, so about 5.6 s | Free: impossible. Paid: fits, with ~7x headroom at the default limit. Cost about 4,000 CPU-ms per page |
-| Memory: 128 MB per isolate | wasm linear memory 92 MiB plus JS heap 25-31 MiB, about 117-123 MiB; PHP itself peaks at 34 MiB | Marginal. The 92 MiB is mostly php-wasm's preallocated heap, not PHP's use; a smaller initial memory would need a custom php-wasm build (not checked) |
-| Bundle: Paid 10 MB compressed, Free 3 MB | `php_8_3.wasm` (web) 18.1 MB, 7.0 MB gzip; app files 3.67 MiB, 1.0 MB gzip; loader JS ~50 kB gzip; total about 8.1 MB gzip | Paid: fits with ~2 MB margin. Free: no |
-| Not measured | JSPI in workerd; compiling an 18 MB wasm module within the startup limit; persistence (MEMFS SQLite is per isolate and loses writes) | open risks |
+Verified with agent-browser on the local preview (writable build):
+
+- homepage styled: 3 stylesheets loaded;
+- the link to `/?p=6` works;
+- a comment posted on `/?p=1` survives a page reload ("database restored from IndexedDB");
+- `admin`/`adminpass` logs in;
+- `/wp-admin/edit-comments.php` lists the comment.
+
+The homepage renders in 4.0-5.3 s, `/?p=6` in 6.3 s.
+
+The public build (`VITE_READ_ONLY=1`) refuses POST and the admin, login and comment paths. It
+starts from the seed for every request and does not persist anything.
+
+## Cloudflare Workers (deployed, read-only)
+
+**URL:** <https://wpasm-php-wasm.matej21.workers.dev>
+- `/` and every WPASM page run the emulator in the Worker.
+- `/browser/` is the read-only browser demo, served as static assets; it runs in the visitor's
+  browser.
+
+The Worker is `wasm/worker/worker.js`. It uses php-wasm's asyncify build, with the wasm imported as
+a module.
+
+- **Read-only.** Only GET and HEAD are accepted (405 otherwise). `/wp-admin`, `/wp-login.php`,
+  comments, registration, xmlrpc, trackbacks and `wp-pass.php` return 403. Every request starts
+  from a fresh copy of the seed database.
+- **No secrets in the bundle.** The only credentials are the upstream seed's public demo
+  defaults (`wp`/`wppass` for the in-process shim, `admin`/`adminpass` in the seed), and the login
+  is blocked.
+- **Delete it:** `CLOUDFLARE_ACCOUNT_ID=da1f0966499880f106fb83e1a4d04331 npx wrangler delete --name wpasm-php-wasm`
+  (run from `wasm/`).
+
+**Measured on the live Worker** (wrangler tail, Workers Paid, 2026-12-11; 15 homepage requests,
+6 cold and 9 warm, plus other pages):
+
+| Measure | Result |
+| --- | --- |
+| CPU, warm homepage (`/`, 9.54M instr) | 6.9-10.9 s (median ~8.2 s) |
+| CPU, cold homepage (new isolate) | 10.9-19.7 s (median ~13 s): wasm compile and tier-up add 3-9 s |
+| CPU, other pages (all cold) | `/?p=6` 27.7 s; `/?feed=rss2` 20.9 s; `/?p=1` 5.8 s; `/?s=needle` 4.8 s; `style.css` (static) 0.2 s |
+| Cold start | Startup Time (global scope) 57-102 ms. Most requests reached a new isolate: 6 of 15 homepage requests were cold, and the cold ones cost 3-9 s CPU more |
+| Memory | No `exceededMemory` outcome; all 30+ requests `ok`. Wasm memory reported by the Worker: 92 MiB after a homepage, 77 MiB after smaller pages. Local workerd isolate after 5 pages: JS heap 7.6 MiB, ArrayBuffers 10 MiB, plus wasm 92 MiB, about 110 MiB of the 128 MB limit |
+| Errors (wrangler tail) | none: no exceptions, no `exceededCpu` or `exceededMemory` |
+| Bundle | 22.2 MB raw, 8.07 MB gzip (limit 10 MB); browser assets 39 MB as static assets |
+| Output | live `/` is byte-identical to native PHP over MariaDB (apart from the timing comment) |
+
+Why it is 2x slower than in Node: Liftoff-only wasm (no tier-up) is 1.3x slower in Node. The rest
+is plausibly slower, shared CPUs, but that was not measured. `performance.now()` does not advance
+during CPU work on a deployed Worker, so the timings come from tail's `cpuTime`.
+
+**Cost.** Workers Paid charges $0.02 per million CPU-ms after 30M included a month: about
+$0.0002 per page, $20 per 100,000 pages. `limits.cpu_ms` caps one request at 60 s. A per-IP
+rate-limit binding (6 emulated pages per minute) is configured, but in testing it never tripped:
+the binding answered `success: true` for 9 sequential requests from one IP. A crawler is the
+remaining cost risk; deleting the Worker ends it.
 
 ## Recommendation
 
-- **Browser demo: continue, if wanted.** It already works and it is the most convincing form of
-  "WordPress in assembly in PHP in WebAssembly". Remaining work, about 2-4 agent hours:
-  - serve static files and CSS from MEMFS;
-  - intercept link clicks and form posts;
-  - keep the SQLite file in OPFS or IndexedDB so writes survive a reload.
-- **Workers: do not invest yet.** The CPU and bundle limits are met only on the paid plan, and
-  memory has about 5 MB of headroom. A real workerd run (about 1 agent hour) should measure memory
-  before any further work, and persistence would need the shim on Durable Object SQLite instead of
-  MEMFS.
-- **Performance** is not a php-wasm problem: php-wasm costs a constant ~3.3x without JIT. Any
-  speedup of the emulator carries over.
+- **Browser demo:** done. Next would be serving it from the Worker with writes kept in the
+  visitor's browser; that would mean relaxing the read-only rule for the browser build.
+- **Workers:** it works, and memory fits, but every page costs 7-20 s of CPU and seconds of
+  wall time. It is a demo, not a site. Persistence would need the shim on Durable Object SQLite
+  instead of a per-request seed copy.
+- **Performance** is the emulator's: php-wasm costs a constant ~3.3x without JIT, a Worker another
+  ~2x. Any speedup of the emulator carries over.
 
 ## Review
 

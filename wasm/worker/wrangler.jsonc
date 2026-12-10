@@ -1,0 +1,18 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "wpasm-php-wasm",
+	"main": "worker.js",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": true,
+	// The read-only browser demo (VITE_READ_ONLY=1 build) at /browser/; everything else runs the emulator here.
+	"assets": { "directory": "../dist-web", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
+	"preview_urls": false,
+	"rules": [
+		{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": false },
+		{ "type": "Data", "globs": ["**/*.bin"], "fallthrough": false }
+	],
+	"limits": { "cpu_ms": 60000 },
+	// Every emulated page costs ~10 s of CPU: cap it per client IP to bound the bill.
+	"ratelimits": [{ "name": "EMULATION_LIMIT", "namespace_id": "3140", "simple": { "limit": 6, "period": 60 } }],
+	"observability": { "enabled": true }
+}
