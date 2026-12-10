@@ -7,6 +7,7 @@ namespace WpasmPhp\Linux;
 /**
  * The only TCP destination the guest may connect to. The guest is given $ip (an IPv4 literal);
  * the host connects to $connectHost: a hostname or IP (TCP to $port), or a unix:// socket URL.
+ * With a $connector the connection stays in-process and $connectHost is unused.
  */
 final class DatabaseEndpoint
 {
@@ -14,6 +15,7 @@ final class DatabaseEndpoint
         public readonly string $ip,
         public readonly int $port,
         public readonly string $connectHost,
+        public readonly ?DatabaseConnector $connector = null,
     ) {
     }
 

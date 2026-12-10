@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WpasmPhp\Wpasm;
 
+use WpasmPhp\Linux\DatabaseConnector;
 use WpasmPhp\Linux\DatabaseEndpoint;
 
 /** Deployment configuration of the WPASM guest. */
@@ -18,6 +19,8 @@ final class Config
     public string $dbName = 'wordpress';
     /** Host Unix socket of the database; the guest still sees an IPv4 endpoint (dbHost:dbPort). */
     public ?string $dbSocket = null;
+    /** In-process database server (e.g. the SQLite shim in wasm/); the guest still sees dbHost:dbPort. */
+    public ?DatabaseConnector $dbConnector = null;
     public string $tablePrefix = 'wp_';
     /** Guest instruction budget per request (protects the host from a runaway guest). */
     public int $maxInstructions = 2_000_000_000;
@@ -65,6 +68,9 @@ final class Config
 
     public function database(): DatabaseEndpoint
     {
+        if ($this->dbConnector !== null) {
+            return new DatabaseEndpoint('127.0.0.1', $this->dbPort, 'in-process', $this->dbConnector);
+        }
         if ($this->dbSocket !== null) {
             return new DatabaseEndpoint('127.0.0.1', $this->dbPort, 'unix://' . $this->dbSocket);
         }

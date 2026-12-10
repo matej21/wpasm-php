@@ -666,6 +666,10 @@ final class Kernel implements SyscallHandler
             }
             return -Errno::ECONNREFUSED;
         }
+        if ($db->connector !== null) {
+            $this->fds[$fd] = $db->connector->connect();
+            return 0;
+        }
         $errno = 0;
         $errstr = '';
         $stream = @stream_socket_client($db->streamUrl(), $errno, $errstr, $this->config->ioTimeout);

@@ -4,6 +4,7 @@ import { PHP } from '@php-wasm/universal';
 import { loadNodeRuntime, createNodeFsMountHandler } from '@php-wasm/node';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import fs from 'node:fs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -23,11 +24,15 @@ if (outDir) {
 	php.mkdir('/out');
 	await php.mount('/out', createNodeFsMountHandler(path.resolve(outDir)));
 }
+if (db === 'sqlite') {
+	// The database lives in php-wasm's in-memory FS, as it would in a Worker or a browser tab.
+	php.writeFile('/tmp/wordpress.sqlite', fs.readFileSync(path.join(repo, 'var/wasm/wordpress.seed.sqlite')));
+}
 const tBoot = performance.now() - t0;
 
 const config =
 	db === 'sqlite'
-		? `['db_host' => '127.0.0.1', 'db_port' => 3306, 'db_shim' => 'sqlite']`
+		? `['db_host' => '127.0.0.1', 'db_port' => 3306, 'db_user' => 'wp', 'db_pass' => 'wppass', 'db_name' => 'wordpress', 'sqlite_path' => '/tmp/wordpress.sqlite']`
 		: `['db_host' => '127.0.0.1', 'db_port' => 33325, 'db_user' => 'wp', 'db_pass' => 'wppass', 'db_name' => 'wordpress']`;
 const code = `<?php
 ini_set('memory_limit', '2G');
