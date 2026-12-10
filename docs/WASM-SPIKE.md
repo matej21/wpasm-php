@@ -108,3 +108,16 @@ yet, so the page is unstyled and its links are dead.
   MEMFS.
 - **Performance** is not a php-wasm problem: php-wasm costs a constant ~3.3x without JIT. Any
   speedup of the emulator carries over.
+
+## Review
+
+- Round 1 (Claude subagent, commits `bba4144..cd62cbc`): `changes`.
+  - Blocking: mysql-proxy's `Logger` writes to `STDERR`, which php-wasm does not define. Fixed in `bc332c3` with `ShimLogger`, tested in php-wasm.
+  - Minor, all fixed in `bc332c3`:
+    - `?uri=` was interpolated into PHP code;
+    - the adapter's internal-error check was missing;
+    - the benchmark counters were cumulative;
+    - `setup.sh` did not create the seed copy;
+    - `bench-native.php` ignored its SQLite path in Docker;
+    - DSN escaping.
+- Round 2 (Claude subagent, `cd62cbc..bc332c3`): `approve`. One nit, per-run `shimErrors`, fixed in `a5b43ac`.
