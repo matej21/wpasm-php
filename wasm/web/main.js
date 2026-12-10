@@ -1,12 +1,12 @@
 // WPASM entirely in the browser: php-wasm runs the pure-PHP x86-64 emulator, which runs the WPASM
 // binary; its MySQL connection goes to the in-process SQLite shim. Links, forms, cookies and
 // static files (theme CSS, images) are routed through the emulator. The SQLite file is kept in
-// IndexedDB, unless the page is built read-only (VITE_READ_ONLY=1, the public demo).
+// IndexedDB, unless the page is built read-only (VITE_READ_ONLY=1, the public demo); the read-only
+// rule itself is enforced by worker-entry.php on the decoded path, as for the Worker.
 import { PHP, loadPHPRuntime } from '@php-wasm/universal';
 import { getPHPLoaderModule } from '@php-wasm/web-8-3';
 
 const READ_ONLY = import.meta.env.VITE_READ_ONLY === '1';
-const BLOCKED = /^\/(wp-admin(\/|$)|wp-login\.php|wp-comments-post\.php|wp-register\.php|xmlrpc\.php|wp-trackback\.php|wp-pass\.php)/;
 const ORIGIN = 'http://localhost';
 const DB = '/tmp/wordpress.sqlite';
 
@@ -64,27 +64,56 @@ async function request(method, uri, body = '', contentType = '') {
 		if (READ_ONLY) php.writeFile(DB, php.readFileAsBuffer('/app/var/wasm/wordpress.seed.sqlite'));
 		php.writeFile(
 			'/tmp/request.json',
-			JSON.stringify({ method, uri, headers, body, host: 'localhost', https: false, sqlite_path: DB }),
+			JSON.stringify({ method, uri, headers, body, host: 'localhost', https: false, sqlite_path: DB, read_only: READ_ONLY }),
 		);
 		const t = performance.now();
+		// php.run throws on a PHP fatal error; navigate()'s caller reports it.
 		const res = await php.run({
 			code: "<?php ini_set('memory_limit', '256M'); $wasmRequestFile = '/tmp/request.json'; require '/app/wasm/worker-entry.php';",
 		});
-		if (res.exitCode !== 0) throw new Error(`PHP failed (exit ${res.exitCode}): ${res.errors}`);
-		const out = JSON.parse(res.text);
+		const out = parseOutput(res.text);
 		for (const [name, value] of out.headers) {
-			if (name.toLowerCase() !== 'set-cookie') continue;
-			const [pair, ...attrs] = value.split(';');
-			const eq = pair.indexOf('=');
-			const expired = attrs.some((a) => /^\s*expires=/i.test(a) && Date.parse(a.split('=')[1]) < Date.now());
-			if (expired) cookies.delete(pair.slice(0, eq).trim());
-			else cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+			if (name.toLowerCase() === 'set-cookie') storeCookie(value);
 		}
-		if (method !== 'GET' && !READ_ONLY) await saveDb(php.readFileAsBuffer(DB));
+		// WPASM's admin also writes on GET (approve, delete links): save after every emulated request.
+		if (!READ_ONLY && out.stats.emulated) await saveDb(php.readFileAsBuffer(DB));
 		return { ...out, ms: performance.now() - t, body: Uint8Array.from(atob(out.body), (c) => c.charCodeAt(0)) };
 	});
 	busy = run.catch(() => {});
 	return run;
+}
+
+/** The JSON worker-entry.php prints, checked once here. */
+function parseOutput(text) {
+	const out = JSON.parse(text);
+	const ok =
+		Number.isInteger(out?.status) &&
+		Array.isArray(out.headers) &&
+		out.headers.every((h) => Array.isArray(h) && h.length === 2 && typeof h[0] === 'string' && typeof h[1] === 'string') &&
+		typeof out.body === 'string' &&
+		typeof out.stats === 'object' &&
+		out.stats !== null;
+	if (!ok) throw new Error('unexpected output from worker-entry.php');
+	return out;
+}
+
+/** One Set-Cookie header into the jar (single site, so Path and Domain are ignored). */
+function storeCookie(value) {
+	const [pair, ...attrs] = value.split(';');
+	const eq = pair.indexOf('=');
+	if (eq <= 0) return;
+	const name = pair.slice(0, eq).trim();
+	const attr = (key) => attrs.map((a) => a.trim()).find((a) => a.toLowerCase().startsWith(key + '='))?.slice(key.length + 1);
+	const maxAge = attr('max-age');
+	const expires = attr('expires');
+	const expired = (maxAge !== undefined && Number(maxAge) <= 0) || (expires !== undefined && Date.parse(expires) < Date.now());
+	if (expired) cookies.delete(name);
+	else cookies.set(name, pair.slice(eq + 1).trim());
+}
+
+/** Open a link that leaves the emulated site, but only plain web links. */
+function openExternal(url) {
+	if (url.protocol === 'http:' || url.protocol === 'https:') window.open(url.href, '_blank', 'noopener');
 }
 
 const header = (res, name) => res.headers.find(([n]) => n.toLowerCase() === name)?.[1];
@@ -120,27 +149,34 @@ let current = '/';
 async function navigate(method, uri, body = '', contentType = '') {
 	const target = new URL(uri, ORIGIN + current);
 	if (target.origin !== ORIGIN) {
-		window.open(target.href, '_blank', 'noopener');
+		openExternal(target);
 		return;
 	}
-	const path = target.pathname + target.search;
-	if (READ_ONLY && (method !== 'GET' || BLOCKED.test(target.pathname))) {
-		say(`${method} ${path}: disabled in the read-only public demo (logins, admin, comments)`);
-		return;
-	}
+	let path = target.pathname + target.search;
 	say(`${method} ${path}…`);
 	let res = await request(method, path, body, contentType);
-	let hops = 0;
-	while ([301, 302, 303, 307].includes(res.status) && header(res, 'location') && hops++ < 5) {
+	for (let hops = 0; [301, 302, 303, 307, 308].includes(res.status) && header(res, 'location') && hops < 5; hops++) {
 		const next = new URL(header(res, 'location'), ORIGIN + path);
-		current = next.pathname + next.search;
-		res = await request('GET', current);
+		if (next.origin !== ORIGIN) {
+			openExternal(next);
+			break;
+		}
+		path = next.pathname + next.search;
+		res = await request('GET', path);
 	}
-	if (hops === 0) current = path;
+	current = path;
 	$('uri').value = current;
 	history.replaceState(null, '', `?uri=${encodeURIComponent(current)}`);
 	const type = header(res, 'content-type') ?? '';
-	const doc = new DOMParser().parseFromString(new TextDecoder().decode(res.body), type.includes('html') ? 'text/html' : 'text/plain');
+	const text = new TextDecoder().decode(res.body);
+	let doc;
+	if (type.includes('html')) {
+		doc = new DOMParser().parseFromString(text, 'text/html');
+	} else {
+		// Feeds, plain-text errors: shown as text, never parsed as markup.
+		doc = document.implementation.createHTMLDocument('');
+		doc.body.append(Object.assign(doc.createElement('pre'), { textContent: text }));
+	}
 	for (const el of doc.querySelectorAll('link[rel~="stylesheet"][href], img[src], input[type="image"][src]')) {
 		const attr = el.hasAttribute('href') ? 'href' : 'src';
 		const u = new URL(el.getAttribute(attr), ORIGIN + current);
@@ -148,7 +184,7 @@ async function navigate(method, uri, body = '', contentType = '') {
 	}
 	for (const el of doc.querySelectorAll('style')) el.textContent = await rewriteCss(el.textContent, target.pathname);
 	const frame = $('page');
-	frame.srcdoc = type.includes('html') ? '<!doctype html>' + doc.documentElement.outerHTML : `<pre>${doc.body.textContent}</pre>`;
+	frame.srcdoc = '<!doctype html>' + doc.documentElement.outerHTML;
 	frame.onload = () => wire(frame.contentDocument);
 	const engine = typeof WebAssembly.Suspending === 'function' ? 'JSPI' : 'asyncify';
 	say(
@@ -195,4 +231,5 @@ $('reset').onclick = async () => {
 	location.reload();
 };
 $('mode').textContent = READ_ONLY ? 'read-only demo' : saved ? 'database restored from IndexedDB' : 'fresh database';
-await navigate('GET', new URLSearchParams(location.search).get('uri') || '/').catch(fail);
+const startUri = new URLSearchParams(location.search).get('uri') ?? '/';
+await navigate('GET', startUri.startsWith('/') && !startUri.startsWith('//') ? startUri : '/').catch(fail);

@@ -110,8 +110,9 @@ Verified with agent-browser on the local preview (writable build):
 
 The homepage renders in 4.0-5.3 s, `/?p=6` in 6.3 s.
 
-The public build (`VITE_READ_ONLY=1`) refuses POST and the admin, login and comment paths. It
-starts from the seed for every request and does not persist anything.
+The public build (`VITE_READ_ONLY=1`) starts from the seed for every request and persists
+nothing. It passes `read_only` to `worker-entry.php`, which applies the same rule as the Worker
+(below).
 
 ## Cloudflare Workers (deployed, read-only)
 
@@ -123,9 +124,16 @@ starts from the seed for every request and does not persist anything.
 The Worker is `wasm/worker/worker.js`. It uses php-wasm's asyncify build, with the wasm imported as
 a module.
 
-- **Read-only.** Only GET and HEAD are accepted (405 otherwise). `/wp-admin`, `/wp-login.php`,
-  comments, registration, xmlrpc, trackbacks and `wp-pass.php` return 403. Every request starts
-  from a fresh copy of the seed database.
+- **Read-only.** `worker-entry.php` applies the rule to the path after `rawurldecode()`, as
+  Gateway decodes and routes it:
+  - only GET and HEAD are accepted (405 otherwise);
+  - `/wp-admin`, `/wp-login.php`, comments, registration, xmlrpc, trackbacks and `wp-pass.php`
+    return 403, case-insensitive and with any leading slashes.
+
+  `wasm/tests/read-only-test.php` covers 17 cases, encoded ones included (`/wp-login%2ephp`,
+  `/wp-%61dmin/`, `//wp-admin/`), natively and in php-wasm. The live Worker returns 403 for
+  these. Every request also starts from a fresh copy of the seed database, and the guest file
+  system is read-only.
 - **No secrets in the bundle.** The only credentials are the upstream seed's public demo
   defaults (`wp`/`wppass` for the in-process shim, `admin`/`adminpass` in the seed), and the login
   is blocked.
@@ -140,7 +148,7 @@ a module.
 | CPU, warm homepage (`/`, 9.54M instr) | 6.9-10.9 s (median ~8.2 s) |
 | CPU, cold homepage (new isolate) | 10.9-19.7 s (median ~13 s): wasm compile and tier-up add 3-9 s |
 | CPU, other pages (all cold) | `/?p=6` 27.7 s; `/?feed=rss2` 20.9 s; `/?p=1` 5.8 s; `/?s=needle` 4.8 s; `style.css` (static) 0.2 s |
-| Cold start | Startup Time (global scope) 57-102 ms. Most requests reached a new isolate: 6 of 15 homepage requests were cold, and the cold ones cost 3-9 s CPU more |
+| Cold start | Startup Time (global scope) 57-102 ms. 6 of 15 homepage requests reached a new isolate, and those cost 3-9 s CPU more |
 | Memory | No `exceededMemory` outcome; all 30+ requests `ok`. Wasm memory reported by the Worker: 92 MiB after a homepage, 77 MiB after smaller pages. Local workerd isolate after 5 pages: JS heap 7.6 MiB, ArrayBuffers 10 MiB, plus wasm 92 MiB, about 110 MiB of the 128 MB limit |
 | Errors (wrangler tail) | none: no exceptions, no `exceededCpu` or `exceededMemory` |
 | Bundle | 22.2 MB raw, 8.07 MB gzip (limit 10 MB); browser assets 39 MB as static assets |
@@ -151,17 +159,23 @@ is plausibly slower, shared CPUs, but that was not measured. `performance.now()`
 during CPU work on a deployed Worker, so the timings come from tail's `cpuTime`.
 
 **Cost.** Workers Paid charges $0.02 per million CPU-ms after 30M included a month: about
-$0.0002 per page, $20 per 100,000 pages. `limits.cpu_ms` caps one request at 60 s. A per-IP
-rate-limit binding (6 emulated pages per minute) is configured, but in testing it never tripped:
-the binding answered `success: true` for 9 sequential requests from one IP. A crawler is the
-remaining cost risk; deleting the Worker ends it.
+$0.0002 per page, $20 per 100,000 pages. `limits.cpu_ms` caps one request at 60 s.
+
+A per-IP rate-limit binding is configured (6 emulated pages per 60 s, checked on the decoded
+path), but it did not enforce in any test. From one IP:
+- 8 parallel requests;
+- 9 sequential ones over ~30 s;
+- 10 sequential ones in 5 s.
+
+All returned `success: true` and no 429. A crawler is the remaining cost risk; deleting the
+Worker ends it.
 
 ## Recommendation
 
 - **Browser demo:** done. Next would be serving it from the Worker with writes kept in the
   visitor's browser; that would mean relaxing the read-only rule for the browser build.
-- **Workers:** it works, and memory fits, but every page costs 7-20 s of CPU and seconds of
-  wall time. It is a demo, not a site. Persistence would need the shim on Durable Object SQLite
+- **Workers:** it works, and memory fits, but every page costs 5-28 s of CPU (homepage 7-20 s)
+  and as many seconds of wall time. It is a demo, not a site. Persistence would need the shim on Durable Object SQLite
   instead of a per-request seed copy.
 - **Performance** is the emulator's: php-wasm costs a constant ~3.3x without JIT, a Worker another
   ~2x. Any speedup of the emulator carries over.
@@ -178,3 +192,19 @@ remaining cost risk; deleting the Worker ends it.
     - `bench-native.php` ignored its SQLite path in Docker;
     - DSN escaping.
 - Round 2 (Claude subagent, `cd62cbc..bc332c3`): `approve`. One nit, per-run `shimErrors`, fixed in `a5b43ac`.
+- Deploy round 1 (Claude subagent, `5237e43`): `changes`. Blocking findings:
+  - the blocklist ran on the encoded path, so `/wp-login%2ephp` reached the login form live;
+  - the same bypass in the browser build;
+  - non-HTML responses broke the browser demo (and risked unescaped markup);
+  - the admin's GET writes were not persisted;
+  - the doc overclaimed read-only.
+
+  All fixed in the following commit, with `wasm/tests/read-only-test.php`. Also fixed:
+  - PHP fatals now give a 500 page;
+  - `window.open` only for http(s);
+  - redirect hops resolve against the previous hop, and 308 is followed;
+  - cookie `Max-Age`;
+  - the doc's wording.
+
+  Won't fix (spike): base64 in the JSON (bodies are under 30 KB); the private-symbol memory probe
+  (measurement only, php-wasm has no public accessor).

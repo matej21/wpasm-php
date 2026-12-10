@@ -1,13 +1,12 @@
 // Cloudflare Worker: php-wasm (asyncify build) runs the pure-PHP x86-64 emulator, which runs the
 // WPASM binary; its MySQL connection goes to the in-process SQLite shim. Public demo, read-only:
-// only GET/HEAD, no wp-admin or login, and a fresh copy of the seed database for every request.
+// worker-entry.php refuses non-GET requests and the admin, login and comment paths, and every
+// request starts from a fresh copy of the seed database.
 import { PHP, loadPHPRuntime, __private__dont__use } from '@php-wasm/universal';
 import * as phpLoader from '../node_modules/@php-wasm/web-8-3/asyncify/php_8_3.js';
 import phpModule from '../node_modules/@php-wasm/web-8-3/asyncify/8_3_37/php_8_3.wasm';
 import appBin from '../web/public/app.bin';
 import appIndex from '../web/public/app.json';
-
-const BLOCKED = /^\/(wp-admin(\/|$)|wp-login\.php|wp-comments-post\.php|wp-register\.php|xmlrpc\.php|wp-trackback\.php|wp-pass\.php)/;
 
 let phpPromise = null;
 let requests = 0;
@@ -38,20 +37,33 @@ function page(status, title, text) {
 	});
 }
 
+/** The JSON worker-entry.php prints, checked once here. */
+function parseOutput(text) {
+	const out = JSON.parse(text);
+	const ok =
+		Number.isInteger(out?.status) &&
+		Array.isArray(out.headers) &&
+		out.headers.every((h) => Array.isArray(h) && h.length === 2 && typeof h[0] === 'string' && typeof h[1] === 'string') &&
+		typeof out.body === 'string' &&
+		typeof out.stats === 'object' &&
+		out.stats !== null;
+	if (!ok) throw new Error('unexpected output from worker-entry.php');
+	return out;
+}
+
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
-		if (request.method !== 'GET' && request.method !== 'HEAD') {
-			return page(405, 'Read-only demo', 'This demo does not accept form submissions.');
+		let path;
+		try {
+			path = decodeURIComponent(url.pathname);
+		} catch {
+			return page(400, 'Bad request', 'The path is not valid percent-encoding.');
 		}
-		if (BLOCKED.test(url.pathname)) {
-			return page(403, 'Read-only demo', 'Logging in, the admin and comments are disabled in this public demo.');
-		}
+		// Gateway's rule on the decoded path: ending in / or .php runs the guest, anything else is a static file.
+		const emulated = path.endsWith('/') || path.toLowerCase().endsWith('.php');
 		const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
-		// Gateway's rule: a path ending in / or .php runs the guest; anything else is a static file.
-		const emulated = url.pathname.endsWith('/') || url.pathname.endsWith('.php');
 		const limit = emulated ? await env.EMULATION_LIMIT.limit({ key: ip }) : { success: true };
-		console.log(JSON.stringify({ rateLimit: limit, emulated }));
 		if (!limit.success) {
 			return page(429, 'Slow down', 'Each page costs about 10 seconds of CPU in this demo; try again in a minute.');
 		}
@@ -61,7 +73,7 @@ export default {
 		requests++;
 		// A fresh copy of the seed for every request: nothing the guest writes outlives it.
 		php.writeFile('/tmp/wordpress.sqlite', php.readFileAsBuffer('/app/var/wasm/wordpress.seed.sqlite'));
-		for (const f of ['/tmp/wordpress.sqlite-wal', '/tmp/wordpress.sqlite-shm']) {
+		for (const f of ['/tmp/wordpress.sqlite-wal', '/tmp/wordpress.sqlite-shm', '/tmp/wordpress.sqlite-journal']) {
 			if (php.fileExists(f)) php.unlink(f);
 		}
 		const headers = {};
@@ -79,22 +91,24 @@ export default {
 				host: url.hostname,
 				https: url.protocol === 'https:',
 				sqlite_path: '/tmp/wordpress.sqlite',
+				read_only: true,
 			}),
 		);
-		const t1 = performance.now();
-		const res = await php.run({
-			code: "<?php ini_set('memory_limit', '96M'); $wasmRequestFile = '/tmp/request.json'; require '/app/wasm/worker-entry.php';",
-		});
-		// performance.now() only advances across I/O on deployed Workers: there, use cpuTime from wrangler tail.
-		const runMs = performance.now() - t1;
-		if (res.exitCode !== 0) {
-			console.error('php failed', res.exitCode, res.errors.slice(0, 2000));
+		let out;
+		try {
+			const res = await php.run({
+				code: "<?php ini_set('memory_limit', '96M'); $wasmRequestFile = '/tmp/request.json'; require '/app/wasm/worker-entry.php';",
+			});
+			out = parseOutput(res.text);
+		} catch (err) {
+			console.error('php failed', String(err).slice(0, 2000));
 			return page(500, 'Error', 'The emulator failed on this request.');
 		}
-		const out = JSON.parse(res.text);
+		// Wasm linear memory size for the 128 MB budget; php-wasm has no public accessor for it.
 		const wasmMiB = Math.round(php[__private__dont__use].HEAPU8.length / 1048576);
+		// performance.now() only advances across I/O on deployed Workers: there, use cpuTime from wrangler tail.
 		console.log(
-			JSON.stringify({ uri: url.pathname + url.search, status: out.status, cold, bootMs: Math.round(bootMs), runMs: Math.round(runMs), wasmMiB, requests, ...out.stats }),
+			JSON.stringify({ uri: url.pathname + url.search, status: out.status, cold, bootMs: Math.round(bootMs), rateLimit: limit.success, wasmMiB, requests, ...out.stats }),
 		);
 		const h = new Headers();
 		for (const [n, v] of out.headers) h.append(n, v);
