@@ -14,5 +14,6 @@ require_once $proxy . '/class-mysql-authentication.php';
 require_once $proxy . '/Adapter/class-adapter.php';
 require_once $proxy . '/class-mysql-session.php';
 require_once __DIR__ . '/src/SqliteAdapter.php';
+require_once __DIR__ . '/src/ShimLogger.php';
 require_once __DIR__ . '/src/MysqlShimFd.php';
 require_once __DIR__ . '/src/SqliteConnector.php';

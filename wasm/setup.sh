@@ -16,3 +16,4 @@ done
 (cd "$ROOT/wasm" && npm ci --no-audit --no-fund)
 mkdir -p "$ROOT/var/wasm"
 "$ROOT/tools/php" wasm/tools/make-sqlite.php var/wasm/wordpress.sqlite
+cp "$ROOT/var/wasm/wordpress.sqlite" "$ROOT/var/wasm/wordpress.seed.sqlite"

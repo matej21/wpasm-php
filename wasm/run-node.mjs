@@ -30,16 +30,16 @@ if (db === 'sqlite') {
 }
 const tBoot = performance.now() - t0;
 
-const config =
-	db === 'sqlite'
-		? `['db_host' => '127.0.0.1', 'db_port' => 3306, 'db_user' => 'wp', 'db_pass' => 'wppass', 'db_name' => 'wordpress', 'sqlite_path' => '/tmp/wordpress.sqlite']`
-		: `['db_host' => '127.0.0.1', 'db_port' => 33325, 'db_user' => 'wp', 'db_pass' => 'wppass', 'db_name' => 'wordpress']`;
+const config = { db_host: '127.0.0.1', db_user: 'wp', db_pass: 'wppass', db_name: 'wordpress' };
+Object.assign(config, db === 'sqlite' ? { db_port: 3306, sqlite_path: '/tmp/wordpress.sqlite' } : { db_port: 33325 });
+// Inputs go in as a JSON file, never into PHP source.
+php.writeFile(
+	'/tmp/wasm-args.json',
+	JSON.stringify({ uris: uris.length ? uris : ['/'], runs, config, outDir: outDir ? '/out' : null }),
+);
 const code = `<?php
 ini_set('memory_limit', '2G');
-$wasmUris = ${JSON.stringify(uris.length ? uris : ['/'])};
-$wasmRuns = ${runs};
-$wasmConfig = ${config};
-$wasmOutDir = ${outDir ? "'/out'" : 'null'};
+$wasmArgsFile = '/tmp/wasm-args.json';
 require '/app/wasm/bench-entry.php';
 `;
 const res = await php.run({ code });

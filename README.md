@@ -22,6 +22,7 @@ MySQL/MariaDB out. The brief is in `docs/BRIEF.md`; the status and the decisions
 | `public/index.php` | web entry point |
 | `package/`, `tools/package.sh` | shared-hosting package |
 | `tests/` | NASM programs, differential instruction tests, regression cases |
+| `wasm/` | spike: the emulator in php-wasm (Node, browser) with an in-process SQLite MySQL shim; see `docs/WASM-SPIKE.md` |
 
 ## Setup (development host: Docker only)
 

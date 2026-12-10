@@ -83,12 +83,23 @@ final class SqliteAdapter implements Adapter
             return MySQL_Result::from_data(0, $insertId, $columns, $rows);
         } catch (PDOException $e) {
             $info = $e->errorInfo;
-            if (!is_array($info) || !isset($info[0], $info[1], $info[2])) {
-                throw $e;
+            if (!is_array($info) || !isset($info[0], $info[1], $info[2]) || self::isInternalError($e)) {
+                throw $e; // the session logs it and sends a generic error, without internal details
             }
             return MySQL_Result::from_error((string) $info[0], (int) $info[1], (string) $info[2]);
         } finally {
             $this->querySeconds += (hrtime(true) - $t) / 1e9;
         }
+    }
+
+    /** A PHP Error the driver wrapped as a query error is a bug, and its message may hold host paths. */
+    private static function isInternalError(PDOException $e): bool
+    {
+        for ($cause = $e->getPrevious(); $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof \Error) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -11,7 +11,7 @@ require_once __DIR__ . '/sql-split.php';
  */
 function wasm_open_sqlite(string $path): WP_MySQL_On_SQLite
 {
-    $pdo = new WP_MySQL_On_SQLite("mysql-on-sqlite:path=$path;dbname=wordpress");
+    $pdo = new WP_MySQL_On_SQLite('mysql-on-sqlite:path=' . str_replace(';', ';;', $path) . ';dbname=wordpress');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->query("SET SESSION sql_mode = ''");
     return $pdo;

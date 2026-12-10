@@ -25,12 +25,19 @@ php.mkdir('/out');
 const tBoot = performance.now() - t0;
 say(`booted in ${Math.round(tBoot)} ms, rendering ${uri}…`);
 
+// Inputs go in as a JSON file, never into PHP source.
+php.writeFile(
+	'/tmp/wasm-args.json',
+	JSON.stringify({
+		uris: [uri],
+		runs: 1,
+		config: { db_host: '127.0.0.1', db_port: 3306, db_user: 'wp', db_pass: 'wppass', db_name: 'wordpress', sqlite_path: '/tmp/wordpress.sqlite' },
+		outDir: '/out',
+	}),
+);
 const code = `<?php
 ini_set('memory_limit', '1G');
-$wasmUris = ${JSON.stringify([uri])};
-$wasmRuns = 1;
-$wasmConfig = ['db_host' => '127.0.0.1', 'db_port' => 3306, 'db_user' => 'wp', 'db_pass' => 'wppass', 'db_name' => 'wordpress', 'sqlite_path' => '/tmp/wordpress.sqlite'];
-$wasmOutDir = '/out';
+$wasmArgsFile = '/tmp/wasm-args.json';
 require '/app/wasm/bench-entry.php';
 `;
 const t1 = performance.now();
