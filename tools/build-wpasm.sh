@@ -13,4 +13,5 @@ docker run --rm --cpus 2 --network none -u "$(id -u):$(id -g)" \
     -v "$SRC:/src" -w /src wpasm-php-devtools ./build.sh build
 mkdir -p "$ROOT/guest"
 cp "$SRC/build/wp-fcgi" "$ROOT/guest/wp-fcgi"
+rm -rf "$ROOT/guest/static" && cp -r "$SRC/static" "$ROOT/guest/static"
 echo "guest/wp-fcgi: $(sha256sum "$ROOT/guest/wp-fcgi" | cut -c1-16)"
